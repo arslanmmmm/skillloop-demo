@@ -1,5 +1,6 @@
 import { supabase } from './supabaseClient.js'
 import { mapExplanation, mapFeedback, mapVote } from './helpers.js'
+import { embedPerson, embeddedPeople } from './people.js'
 
 // Explanations are loaded a page at a time, newest first, instead of all at
 // once (bug #8). Each list (Feed, Review, Profile) is identified by its filters.
@@ -58,10 +59,11 @@ export function mergeById(list, rows, compare) {
   return [...byId.values()].sort(compare)
 }
 
-// Votes and comments come in the same request as their posts (resource
-// embedding), so a page costs one round trip instead of two. RLS still
-// applies to the embedded rows.
-const WITH_EXTRAS = '*, votes(*), feedback(*)'
+// Votes, comments and the people who wrote them come in the same request as
+// their posts (resource embedding), so a page costs one round trip and names
+// show with the posts (bug #54). RLS still applies to the embedded rows.
+const AUTHOR = embedPerson('author', 'author_id')
+const WITH_EXTRAS = `*, ${AUTHOR}, votes(*), feedback(*, ${AUTHOR})`
 
 function splitRows(rows) {
   return {
@@ -71,6 +73,10 @@ function splitRows(rows) {
       .flatMap((row) => row.feedback ?? [])
       .map(mapFeedback)
       .sort((a, b) => a.createdAt.localeCompare(b.createdAt)),
+    people: [
+      ...embeddedPeople(rows, ['author']),
+      ...embeddedPeople(rows.flatMap((row) => row.feedback ?? []), ['author']),
+    ],
   }
 }
 
@@ -108,7 +114,7 @@ export async function fetchExplanationPage(filters, before) {
 
 // Specific explanations, e.g. the ones teachers see in reports.
 export async function fetchExplanationsByIds(ids) {
-  if (ids.length === 0) return { explanations: [], votes: [], feedback: [] }
+  if (ids.length === 0) return { explanations: [], votes: [], feedback: [], people: [] }
   const { data, error } = await supabase.from('explanations').select(WITH_EXTRAS).in('id', ids)
   if (error) throw error
   return splitRows(data ?? [])

@@ -11,8 +11,8 @@ import AvatarEditor from '../components/AvatarEditor.jsx'
 
 export default function ProfilePage() {
   const { profile } = useAuth()
-  const { votes, reputation, ratingSummary } = useAppData()
-  const helpRating = ratingSummary[profile.id]
+  const { votes, reputation, myRatingSummary } = useAppData()
+  const helpRating = myRatingSummary
   const [editing, setEditing] = useState(false)
   const isTeacher = profile.role === 'teacher'
   const {
@@ -78,7 +78,7 @@ export default function ProfilePage() {
                 </li>
               ) : (
                 profile.offers.map((subj) => {
-                  const score = reputation(profile.id, subj)
+                  const score = reputation(profile.id, subj) ?? 0
                   return (
                     <li key={subj}>
                       <span>

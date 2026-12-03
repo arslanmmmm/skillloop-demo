@@ -108,15 +108,6 @@ export function mapHelpRating(row) {
   }
 }
 
-// helper_rating_summary rows -> { [helperId]: { average, count } }
-export function buildRatingSummary(rows) {
-  const map = {}
-  for (const row of rows ?? []) {
-    map[row.helper_id] = { average: Number(row.average), count: row.ratings }
-  }
-  return map
-}
-
 export function mapMessage(row) {
   return {
     id: row.id,
@@ -203,42 +194,6 @@ export function buildReputationMap(rows) {
 
 export function getReputation(reputationByUser, userId, subject) {
   return reputationByUser[userId]?.[subject] ?? 0
-}
-
-// Everyone who teaches `subject`: students first, ranked by their reputation
-// in it, then by how close their grade is to mine; teachers after them (votes
-// from students do not rank teachers). `youTeach` marks a two-way trade.
-// Accounts still waiting for teacher approval are never listed.
-export function findHelpers(users, reputationByUser, me, subject) {
-  if (!me || !subject) return []
-  return users
-    .filter(
-      (other) =>
-        other.id !== me.id &&
-        other.offers.includes(subject) &&
-        !(other.role !== 'teacher' && other.requestedRole === 'teacher'),
-    )
-    .map((other) => ({
-      user: other,
-      isTeacher: other.role === 'teacher',
-      score: getReputation(reputationByUser, other.id, subject),
-      gradeGap: gradeGap(me.grade, other.grade),
-      youTeach:
-        other.role === 'teacher' ? [] : me.offers.filter((item) => other.needs.includes(item)),
-    }))
-    .sort(
-      (a, b) =>
-        Number(a.isTeacher) - Number(b.isTeacher) ||
-        b.score - a.score ||
-        a.gradeGap - b.gradeGap ||
-        (b.user.grade ?? 0) - (a.user.grade ?? 0) ||
-        a.user.displayName.localeCompare(b.user.displayName),
-    )
-}
-
-function gradeGap(myGrade, theirGrade) {
-  if (myGrade == null || theirGrade == null) return Infinity
-  return Math.abs(theirGrade - myGrade)
 }
 
 export function formatPostedAt(iso) {
