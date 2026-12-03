@@ -1746,3 +1746,11 @@ create index if not exists feedback_explanation_created_idx
   on public.feedback (explanation_id, created_at);
 create index if not exists help_requests_requester_recent_idx
   on public.help_requests (requester_id, created_at desc);
+
+-- ---------------------------------------------------------------------------
+-- Same as migrations/010_rating_summary_invoker.sql
+-- ---------------------------------------------------------------------------
+
+-- ---------------------------------------------------------------------------
+-- Same as migrations/011_rls_initplan.sql
+-- ---------------------------------------------------------------------------
