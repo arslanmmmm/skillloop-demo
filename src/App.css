@@ -1220,6 +1220,18 @@ h2 {
   gap: 8px 12px;
 }
 
+/* Wide screens: the page scrolls as before. Phones: see the chat block in the
+   640px media query (only this part scrolls). */
+.chat-top {
+  display: grid;
+}
+
+.chat-scroll {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
 .card .chat-topic {
   flex: 1 1 100%;
   color: var(--ink);
@@ -1469,8 +1481,13 @@ h2 {
   line-height: 18px;
 }
 
-.card .ask-again {
-  margin-top: 12px;
+/* "Past chats with …" under a helper card: the old chats live under Requests. */
+.card .past-chats-link {
+  display: block;
+  min-height: 44px;
+  margin-top: 4px;
+  padding: 0;
+  font-size: 14px;
 }
 
 .past-toggle {
@@ -2079,15 +2096,106 @@ h2 {
     padding: 20px 16px 64px;
   }
 
-  /* On iPhone, bars pinned to the screen fight the keyboard and jump around.
-     In a chat the page scrolls normally and Safari keeps the box above the keyboard. */
-  .shell.on-chat .shell-header,
-  .chat-composer {
-    position: static;
+  /* Chat on phones: a full-screen view like a messaging app (pilot test,
+     22 Nov). It is exactly as tall as the screen above the keyboard
+     (--chat-top/--chat-height follow window.visualViewport, see Chat.jsx), so
+     the message box is visible when the chat opens and stays right above the
+     keyboard while typing. Only the middle part scrolls. */
+  html.chat-open,
+  html.chat-open body {
+    overflow: hidden;
+    overscroll-behavior: none;
+  }
+
+  .shell.on-chat .shell-header {
+    display: none;
   }
 
   .shell.on-chat .app {
-    padding-bottom: 16px;
+    padding: 0;
+  }
+
+  .chat {
+    position: fixed;
+    left: 0;
+    right: 0;
+    top: var(--chat-top, 0px);
+    height: var(--chat-height, 100dvh);
+    z-index: 25;
+    gap: 0;
+    padding: 0 12px max(8px, env(safe-area-inset-bottom));
+    background: #f6f7fa;
+  }
+
+  .chat-top {
+    flex: 0 0 auto;
+    padding-top: max(6px, env(safe-area-inset-top));
+  }
+
+  .chat .back-link {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+    margin-bottom: 0;
+  }
+
+  /* Compact header: name and topic on two short lines, buttons beside them. */
+  .chat-head.card {
+    padding: 10px 12px;
+    gap: 4px 10px;
+  }
+
+  .chat-who {
+    flex: 1 1 0;
+    min-width: 0;
+  }
+
+  .chat-who .meta {
+    margin: 0;
+  }
+
+  .card .chat-topic {
+    margin: 0;
+    font-size: 14px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .chat-tools .react {
+    min-height: 40px;
+    padding: 6px 12px;
+    font-size: 13px;
+  }
+
+  .chat-scroll {
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    -webkit-overflow-scrolling: touch;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    padding: 10px 0;
+  }
+
+  .chat-log {
+    min-height: auto;
+    flex: 1 0 auto;
+  }
+
+  .chat-composer {
+    position: static;
+    flex: 0 0 auto;
+    padding: 8px 0 0;
+  }
+
+  /* While typing, the keyboard takes half the screen: hide Report/Block (they
+     come back when the keyboard closes) so more messages fit. */
+  .chat:has(.chat-composer textarea:focus) .chat-tools,
+  .chat:has(.chat-composer textarea:focus) .chat-head .meta {
+    display: none;
   }
 
   /* iOS Safari zooms into any field under 16px when it gets focus. */

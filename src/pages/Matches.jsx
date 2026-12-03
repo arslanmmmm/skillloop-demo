@@ -92,6 +92,21 @@ export default function MatchesPage() {
     setParams(next === 'requests' ? { tab: 'requests' } : {}, { replace: true })
   }
 
+  // From a helper card: switch to Requests with the past list open and in view.
+  function openPastChats() {
+    setShowPast(true)
+    showTab('requests')
+    window.setTimeout(() => {
+      document.getElementById('past-chats')?.scrollIntoView({ block: 'start' })
+    }, 0)
+  }
+
+  // Finished chats with this person (any subject), shown under Requests.
+  function pastChatCount(helperId) {
+    return outgoing.filter((item) => item.helperId === helperId && item.status === 'resolved')
+      .length
+  }
+
   // The latest request to that helper in this subject.
   function latestRequest(helperId) {
     return outgoing.find(
@@ -200,9 +215,14 @@ export default function MatchesPage() {
             <div className="stack">
               {helpers.map(({ user, isTeacher: helperIsTeacher, score, youTeach }) => {
                 const existing = latestRequest(user.id)
-                // After a resolved request you can ask again; after a decline you
-                // cannot, so nobody is pestered by someone who already said no.
-                const canAsk = !existing || existing.status === 'resolved'
+                // A finished (resolved) request is history: the card looks new
+                // again and the old chat is under Requests → Past chats. Pending
+                // and accepted requests stay on the card. After a decline the
+                // student cannot ask again, so nobody is pestered after a "no".
+                const current =
+                  existing && existing.status !== 'resolved' ? existing : null
+                const canAsk = !current
+                const pastCount = pastChatCount(user.id)
                 return (
                   <article key={user.id} className="card">
                     <div className="card-head">
@@ -230,15 +250,15 @@ export default function MatchesPage() {
                         You can teach them back: {youTeach.join(', ')}
                       </p>
                     )}
-                    {existing && (
+                    {current && (
                       <div className="sent-row">
-                        <StatusPill status={existing.status} />
+                        <StatusPill status={current.status} />
                         <span className="muted">
-                          {existing.status === 'declined'
+                          {current.status === 'declined'
                             ? `${user.displayName} declined your last request.`
-                            : `Topic: ${requestTopic(existing) || '—'}`}
+                            : `Topic: ${requestTopic(current) || '—'}`}
                         </span>
-                        <ChatLink request={existing} canRate={canRate(existing)} />
+                        <ChatLink request={current} canRate={canRate(current)} />
                       </div>
                     )}
                     {canAsk &&
@@ -252,12 +272,17 @@ export default function MatchesPage() {
                       ) : (
                         <button
                           type="button"
-                          className={existing ? 'react ask-again' : 'primary'}
+                          className="primary"
                           onClick={() => setOpenFormFor(user.id)}
                         >
-                          {existing ? 'Ask again' : 'Ask for help'}
+                          Ask for help
                         </button>
                       ))}
+                    {pastCount > 0 && (
+                      <button type="button" className="text-btn past-chats-link" onClick={openPastChats}>
+                        Past chats with {user.displayName} ({pastCount})
+                      </button>
+                    )}
                   </article>
                 )
               })}
@@ -279,12 +304,13 @@ export default function MatchesPage() {
           {groups.past.length > 0 && (
             <>
               <button
+                id="past-chats"
                 type="button"
                 className="text-btn past-toggle"
                 aria-expanded={showPast}
                 onClick={() => setShowPast((value) => !value)}
               >
-                {showPast ? 'Hide' : 'Show'} past requests ({groups.past.length})
+                {showPast ? 'Hide' : 'Show'} past chats and requests ({groups.past.length})
               </button>
               {showPast && <div className="stack">{groups.past.map(card)}</div>}
             </>

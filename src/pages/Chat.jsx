@@ -8,6 +8,56 @@ import BlockConfirm from '../components/BlockConfirm.jsx'
 import ReportForm from '../components/ReportForm.jsx'
 import Avatar from '../components/Avatar.jsx'
 
+// On phones the chat fills exactly the part of the screen above the keyboard
+// (CSS uses --chat-top/--chat-height on .chat, see App.css). iOS shrinks the
+// "visual viewport" when the keyboard opens; following it keeps the message
+// box right above the keyboard instead of hidden behind it (pilot test, 22 Nov).
+function followVisualViewport() {
+  const root = document.documentElement
+  const viewport = window.visualViewport
+  root.classList.add('chat-open')
+  if (!viewport) return () => root.classList.remove('chat-open')
+  const update = () => {
+    root.style.setProperty('--chat-top', `${viewport.offsetTop}px`)
+    root.style.setProperty('--chat-height', `${viewport.height}px`)
+  }
+  update()
+  viewport.addEventListener('resize', update)
+  viewport.addEventListener('scroll', update)
+  return () => {
+    viewport.removeEventListener('resize', update)
+    viewport.removeEventListener('scroll', update)
+    root.classList.remove('chat-open')
+    root.style.removeProperty('--chat-top')
+    root.style.removeProperty('--chat-height')
+  }
+}
+
+// Near the bottom = the newest messages are on screen.
+const NEAR_BOTTOM_PX = 250
+
+// The element that scrolls the messages: the chat's own scroll area on phones,
+// the page on wider screens.
+function scrollerFor(area) {
+  if (area && area.scrollHeight > area.clientHeight + 1 && getComputedStyle(area).overflowY !== 'visible') {
+    return area
+  }
+  return null
+}
+
+function distanceFromBottom(area) {
+  const scroller = scrollerFor(area)
+  if (scroller) return scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight
+  const page = document.documentElement
+  return page.scrollHeight - (window.scrollY + window.innerHeight)
+}
+
+function scrollToNewest(area) {
+  const scroller = scrollerFor(area)
+  if (scroller) scroller.scrollTop = scroller.scrollHeight
+  else window.scrollTo({ top: document.documentElement.scrollHeight })
+}
+
 const MESSAGE_MAX = 1000
 const COMMENT_MAX = 300
 const HELP_WORDS = ['', 'Not helpful', 'A little helpful', 'Helpful', 'Very helpful', 'Extremely helpful']
@@ -19,6 +69,8 @@ export default function ChatPage() {
   const request = helpRequests.find((item) => item.id === requestId)
   // '' | 'report' (pick a message to report) | 'block' (confirm blocking)
   const [panel, setPanel] = useState('')
+
+  useEffect(() => followVisualViewport(), [])
 
   if (loading) {
     return <p className="hint">Loading chat…</p>
@@ -40,57 +92,16 @@ export default function ChatPage() {
   const blocked = blockedIds.has(otherId)
   const hasChat = request.status === 'accepted' || request.status === 'resolved'
 
-  return (
-    <section className="chat">
-      <BackLink />
-      <div className="card chat-head">
-        <Avatar person={other} name={otherName} size="sm" />
-        <div>
-          <strong>{otherName}</strong>
-          <p className="meta">
-            {roleLabel(other)} · {isHelper ? 'asked you for help' : 'is helping you'}
-          </p>
-        </div>
-        <p className="chat-topic">
-          <span className="badge">{request.subject}</span> {request.topic || 'No topic'}
-        </p>
-        <div className="chat-tools">
-          {hasChat && (
-            <button
-              type="button"
-              className={panel === 'report' ? 'react on' : 'react'}
-              aria-expanded={panel === 'report'}
-              onClick={() => setPanel(panel === 'report' ? '' : 'report')}
-            >
-              Report a message
-            </button>
-          )}
-          {/* Teachers end a chat by resolving it; they do not block students. */}
-          {!blocked && profile.role !== 'teacher' && (
-            <button
-              type="button"
-              className={panel === 'block' ? 'react on' : 'react'}
-              aria-expanded={panel === 'block'}
-              onClick={() => setPanel(panel === 'block' ? '' : 'block')}
-            >
-              Block
-            </button>
-          )}
-        </div>
-        {panel === 'block' && !blocked && (
-          <BlockConfirm user={other ?? { id: otherId, displayName: otherName }} onClose={() => setPanel('')} />
-        )}
-      </div>
-
+  // Shown above the messages, inside the part that scrolls.
+  const notices = (
+    <>
       {blocked && (
         <p className="blocked-note" role="note">
           You blocked {otherName}, so no new messages can be sent here.{' '}
           <Link to="/profile">Unblock on your Profile</Link>
         </p>
       )}
-
       {request.status === 'accepted' && <ResolveControl request={request} />}
-
       {request.status === 'resolved' && (
         <ResolvedPanel
           request={request}
@@ -102,8 +113,54 @@ export default function ChatPage() {
           rating={helpRatings.find((item) => item.requestId === request.id)}
         />
       )}
+    </>
+  )
 
-      {request.status === 'accepted' || request.status === 'resolved' ? (
+  return (
+    <section className="chat">
+      <div className="chat-top">
+        <BackLink />
+        <div className="card chat-head">
+          <Avatar person={other} name={otherName} size="sm" />
+          <div className="chat-who">
+            <strong>{otherName}</strong>
+            <p className="meta">
+              {roleLabel(other)} · {isHelper ? 'asked you for help' : 'is helping you'}
+            </p>
+          </div>
+          <p className="chat-topic">
+            <span className="badge">{request.subject}</span> {request.topic || 'No topic'}
+          </p>
+          <div className="chat-tools">
+            {hasChat && (
+              <button
+                type="button"
+                className={panel === 'report' ? 'react on' : 'react'}
+                aria-expanded={panel === 'report'}
+                onClick={() => setPanel(panel === 'report' ? '' : 'report')}
+              >
+                Report a message
+              </button>
+            )}
+            {/* Teachers end a chat by resolving it; they do not block students. */}
+            {!blocked && profile.role !== 'teacher' && (
+              <button
+                type="button"
+                className={panel === 'block' ? 'react on' : 'react'}
+                aria-expanded={panel === 'block'}
+                onClick={() => setPanel(panel === 'block' ? '' : 'block')}
+              >
+                Block
+              </button>
+            )}
+          </div>
+          {panel === 'block' && !blocked && (
+            <BlockConfirm user={other ?? { id: otherId, displayName: otherName }} onClose={() => setPanel('')} />
+          )}
+        </div>
+      </div>
+
+      {hasChat ? (
         // Keyed by request so its messages and draft reset when the chat changes.
         <ChatThread
           key={request.id}
@@ -113,15 +170,20 @@ export default function ChatPage() {
           readOnly={request.status === 'resolved' || blocked}
           reportMode={panel === 'report'}
           onReportDone={() => setPanel('')}
-        />
+        >
+          {notices}
+        </ChatThread>
       ) : (
-        <p className="empty">
-          {request.status === 'pending'
-            ? isHelper
-              ? 'Accept this request on the Help page to start chatting.'
-              : `The chat opens when ${otherName} accepts your request.`
-            : 'This request was declined, so there is no chat.'}
-        </p>
+        <div className="chat-scroll">
+          {notices}
+          <p className="empty">
+            {request.status === 'pending'
+              ? isHelper
+                ? 'Accept this request on the Help page to start chatting.'
+                : `The chat opens when ${otherName} accepts your request.`
+              : 'This request was declined, so there is no chat.'}
+          </p>
+        </div>
       )}
     </section>
   )
@@ -298,7 +360,7 @@ function BackLink() {
   )
 }
 
-function ChatThread({ request, meId, userById, readOnly, reportMode, onReportDone }) {
+function ChatThread({ request, meId, userById, readOnly, reportMode, onReportDone, children }) {
   const [messages, setMessages] = useState([])
   const [loaded, setLoaded] = useState(false)
   const [loadError, setLoadError] = useState('')
@@ -307,6 +369,8 @@ function ChatThread({ request, meId, userById, readOnly, reportMode, onReportDon
   // Mirrors `draft` so two taps in the same instant cannot send the same text twice.
   const draftRef = useRef('')
   const inputRef = useRef(null)
+  // The scrolling middle part on phones (header and message box stay put).
+  const scrollRef = useRef(null)
   const tempCount = useRef(0)
   const firstScroll = useRef(true)
   // The message whose report form is open (only in report mode).
@@ -364,17 +428,36 @@ function ChatThread({ request, meId, userById, readOnly, reportMode, onReportDon
 
   // Show the newest message: always on first load and after sending, but only
   // when the student is already near the bottom for incoming messages, so the
-  // page does not jump while they read older ones.
+  // chat does not jump while they read older ones.
   useEffect(() => {
-    if (messages.length === 0) return
-    const page = document.documentElement
-    const fromBottom = page.scrollHeight - (window.scrollY + window.innerHeight)
-    const mineLast = messages[messages.length - 1].senderId === meId
-    if (firstScroll.current || mineLast || fromBottom < 250) {
+    if (!loaded) return
+    const mineLast = messages.at(-1)?.senderId === meId
+    if (firstScroll.current || mineLast || distanceFromBottom(scrollRef.current) < NEAR_BOTTOM_PX) {
       firstScroll.current = false
-      window.scrollTo({ top: page.scrollHeight })
+      scrollToNewest(scrollRef.current)
     }
-  }, [messages, meId])
+  }, [loaded, messages, meId])
+
+  // When the keyboard opens (or closes) the chat gets shorter (or taller):
+  // keep the newest messages in view if they were in view before.
+  useEffect(() => {
+    const viewport = window.visualViewport
+    if (!viewport) return undefined
+    let wasNearBottom = true
+    const before = () => {
+      wasNearBottom = distanceFromBottom(scrollRef.current) < NEAR_BOTTOM_PX
+    }
+    const after = () => {
+      if (wasNearBottom) scrollToNewest(scrollRef.current)
+    }
+    const area = scrollRef.current
+    area?.addEventListener('scroll', before, { passive: true })
+    viewport.addEventListener('resize', after)
+    return () => {
+      area?.removeEventListener('scroll', before)
+      viewport.removeEventListener('resize', after)
+    }
+  }, [])
 
   // Works like a messaging app: the box empties at once, the message shows
   // straight away (faded until saved), and the keyboard stays open so the next
@@ -419,6 +502,8 @@ function ChatThread({ request, meId, userById, readOnly, reportMode, onReportDon
 
   return (
     <>
+      <div className="chat-scroll" ref={scrollRef}>
+      {children}
       <p className="chat-safety">
         Keep the chat about schoolwork. Never share your phone number, address or passwords.
       </p>
@@ -481,6 +566,7 @@ function ChatThread({ request, meId, userById, readOnly, reportMode, onReportDon
           })
         )}
       </div>
+      </div>
       {readOnly ? null : (
         <form className="chat-composer" onSubmit={send}>
           <textarea
@@ -492,6 +578,9 @@ function ChatThread({ request, meId, userById, readOnly, reportMode, onReportDon
             onKeyDown={onKeyDown}
             placeholder="Write a message…"
             aria-label="Message"
+            // No password/card/address suggestions bar above the keyboard.
+            autoComplete="off"
+            enterKeyHint="send"
           />
           {/* preventDefault on press keeps focus (and the keyboard) in the text box. */}
           <button
