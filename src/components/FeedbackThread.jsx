@@ -1,7 +1,8 @@
 import { useMemo, useRef, useState } from 'react'
 import { useAuth } from '../hooks/useAuth.js'
 import { useAppData } from '../hooks/useAppData.js'
-import { feedbackStats, formatTimeAgo, friendlyError, initials } from '../lib/helpers.js'
+import { feedbackStats, formatTimeAgo, friendlyError } from '../lib/helpers.js'
+import Avatar from './Avatar.jsx'
 
 const RATING_WORDS = ['', 'Very confusing', 'Confusing', 'Okay', 'Clear', 'Very clear']
 
@@ -120,7 +121,7 @@ function CommentBody({
   const name = user?.displayName || 'Student'
   return (
     <div className="comment-row">
-      <span className={small ? 'avatar xs' : 'avatar sm'}>{initials(name)}</span>
+      <Avatar person={user} name={name} size={small ? 'xs' : 'sm'} />
       <div className="comment-main">
         <p className="comment-head">
           <strong>{name}</strong>
@@ -239,7 +240,7 @@ function ReviewForm({ me, explanationId, onSave, onError }) {
 
   return (
     <form className="composer" onSubmit={submit}>
-      <span className="avatar sm">{initials(me?.displayName)}</span>
+      <Avatar person={me} size="sm" />
       <div className="composer-main">
         <div className="rate-row">
           <span className="rate-label">How clear was this?</span>
@@ -327,7 +328,7 @@ function ReplyForm({ me, explanationId, parentId, onSave, onError }) {
 
   return (
     <form className="composer reply-composer" onSubmit={submit}>
-      <span className="avatar xs">{initials(me?.displayName)}</span>
+      <Avatar person={me} size="xs" />
       <div className="composer-main">
         <textarea
           rows={2}

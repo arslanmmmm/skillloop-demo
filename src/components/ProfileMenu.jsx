@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useAuth } from '../hooks/useAuth.js'
-import { initials, roleLabel } from '../lib/helpers.js'
+import { roleLabel } from '../lib/helpers.js'
+import Avatar from './Avatar.jsx'
 
 export default function ProfileMenu() {
   const { profile, signOut } = useAuth()
@@ -34,9 +35,7 @@ export default function ProfileMenu() {
         aria-label={`${label}, ${roleLabel(profile)}, account menu`}
         onClick={() => setOpen((value) => !value)}
       >
-        <span className="avatar" aria-hidden="true">
-          {initials(label)}
-        </span>
+<Avatar person={profile} name={label} />
         {/* Spans, not div/p: only inline content is valid inside a button. */}
         <span className="you-copy">
           <strong>{label}</strong>

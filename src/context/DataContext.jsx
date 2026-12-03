@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { supabase } from '../lib/supabaseClient.js'
 import { fetchCoreData } from '../lib/coreData.js'
+import { moderateRemoveAvatar } from '../lib/avatars.js'
 import {
   buildRatingSummary,
   buildReputationMap,
@@ -536,6 +537,22 @@ export function DataProvider({ children }) {
     [profile?.id, showToast],
   )
 
+  // After someone's picture changes, show it everywhere without a reload.
+  const setUserAvatar = useCallback((userId, avatarUrl) => {
+    setUsers((list) => list.map((item) => (item.id === userId ? { ...item, avatarUrl } : item)))
+  }, [])
+
+  // Teachers (students' pictures) and admins: back to initials. The database
+  // refuses anyone else.
+  const removeAvatarAsModerator = useCallback(
+    async (userId, name) => {
+      await moderateRemoveAvatar(userId)
+      setUserAvatar(userId, null)
+      showToast(`Removed ${name}'s picture. Their initials show instead.`)
+    },
+    [setUserAvatar, showToast],
+  )
+
   const blockedIds = useMemo(() => new Set(blocks.map((item) => item.blockedId)), [blocks])
 
   const userById = useMemo(
@@ -579,6 +596,8 @@ export function DataProvider({ children }) {
       explanationPages,
       loadExplanationPage,
       loadExplanationsByIds,
+      setUserAvatar,
+      removeAvatarAsModerator,
       reputation: (userId, subject) =>
         getReputation(reputationByUser, userId, subject),
     }),
@@ -617,6 +636,8 @@ export function DataProvider({ children }) {
       explanationPages,
       loadExplanationPage,
       loadExplanationsByIds,
+      setUserAvatar,
+      removeAvatarAsModerator,
     ],
   )
 

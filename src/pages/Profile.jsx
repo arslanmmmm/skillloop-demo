@@ -6,7 +6,8 @@ import { usePagedExplanations } from '../hooks/usePagedExplanations.js'
 import EditProfile from '../components/EditProfile.jsx'
 import LoadMore from '../components/LoadMore.jsx'
 import ReputationBadge from '../components/ReputationBadge.jsx'
-import { formatPostedAt, friendlyError, initials, roleLabel, voteCount } from '../lib/helpers.js'
+import { formatPostedAt, friendlyError, roleLabel, voteCount } from '../lib/helpers.js'
+import AvatarEditor from '../components/AvatarEditor.jsx'
 
 export default function ProfilePage() {
   const { profile } = useAuth()
@@ -27,7 +28,7 @@ export default function ProfilePage() {
   return (
     <section>
       <div className="profile-hero">
-        <span className="avatar lg">{initials(profile.displayName)}</span>
+        <AvatarEditor />
         <div>
           <h2>{profile.displayName}</h2>
           <p className="hint tight">{roleLabel(profile)}</p>

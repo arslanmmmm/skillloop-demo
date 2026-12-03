@@ -5,7 +5,8 @@ import ReputationBadge from '../components/ReputationBadge.jsx'
 import { SUBJECTS } from '../config/subjects.js'
 import { useAuth } from '../hooks/useAuth.js'
 import { useAppData } from '../hooks/useAppData.js'
-import { findHelpers, formatTimeAgo, friendlyError, initials, roleLabel } from '../lib/helpers.js'
+import { findHelpers, formatTimeAgo, friendlyError, roleLabel } from '../lib/helpers.js'
+import Avatar from '../components/Avatar.jsx'
 
 const STATUS_TEXT = {
   pending: 'Waiting for an answer',
@@ -205,7 +206,7 @@ export default function MatchesPage() {
                 return (
                   <article key={user.id} className="card">
                     <div className="card-head">
-                      <span className="avatar">{initials(user.displayName)}</span>
+                      <Avatar person={user} />
                       <div>
                         <strong>
                           {user.displayName}{' '}
@@ -312,7 +313,7 @@ function RequestCard({ item, meId, other, topic, canRate, responding, onRespond 
   return (
     <article className="card request-card">
       <div className="card-head">
-        <span className="avatar sm">{initials(other?.displayName)}</span>
+        <Avatar person={other} size="sm" />
         <div>
           <strong>{toMe ? other?.displayName || 'Student' : `To ${other?.displayName || 'Student'}`}</strong>
           <p className="meta">

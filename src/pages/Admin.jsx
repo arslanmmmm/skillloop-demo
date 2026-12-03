@@ -2,7 +2,8 @@ import { useEffect, useRef, useState } from 'react'
 import { useAuth } from '../hooks/useAuth.js'
 import { useAppData } from '../hooks/useAppData.js'
 import { decideTeacher, fetchTeacherRequests, fetchTeachers } from '../lib/adminApi.js'
-import { formatTimeAgo, friendlyError, initials } from '../lib/helpers.js'
+import { formatTimeAgo, friendlyError } from '../lib/helpers.js'
+import Avatar from '../components/Avatar.jsx'
 
 const DONE_TEXT = {
   approve: 'Approved. They now have teacher tools.',
@@ -156,9 +157,7 @@ function PersonCard({ person, detail, actions, onDecide, onError }) {
   return (
     <article className="card person-card">
       <div className="card-head">
-        <span className="avatar sm" aria-hidden="true">
-          {initials(person.displayName)}
-        </span>
+<Avatar person={person} size="sm" />
         <div className="person-copy">
           <strong>{person.displayName}</strong>
           <p className="meta person-email">{person.email}</p>

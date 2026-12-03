@@ -3,9 +3,10 @@ import { Link, useParams } from 'react-router-dom'
 import { useAuth } from '../hooks/useAuth.js'
 import { useAppData } from '../hooks/useAppData.js'
 import { supabase } from '../lib/supabaseClient.js'
-import { formatTimeAgo, friendlyError, initials, mapMessage, roleLabel } from '../lib/helpers.js'
+import { formatTimeAgo, friendlyError, mapMessage, roleLabel } from '../lib/helpers.js'
 import BlockConfirm from '../components/BlockConfirm.jsx'
 import ReportForm from '../components/ReportForm.jsx'
+import Avatar from '../components/Avatar.jsx'
 
 const MESSAGE_MAX = 1000
 const COMMENT_MAX = 300
@@ -43,7 +44,7 @@ export default function ChatPage() {
     <section className="chat">
       <BackLink />
       <div className="card chat-head">
-        <span className="avatar sm">{initials(otherName)}</span>
+        <Avatar person={other} name={otherName} size="sm" />
         <div>
           <strong>{otherName}</strong>
           <p className="meta">

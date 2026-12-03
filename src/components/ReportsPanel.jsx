@@ -3,6 +3,7 @@ import { REPORT_REASONS } from '../config/reports.js'
 import CorrectionNoteForm from './CorrectionNoteForm.jsx'
 import { useAppData } from '../hooks/useAppData.js'
 import { formatTimeAgo, friendlyError, roleLabel } from '../lib/helpers.js'
+import RemovePhotoButton from './RemovePhotoButton.jsx'
 
 // Teacher-only list of open reports, newest first. Reported chat messages are
 // read from the copy saved in the report; teachers cannot read chats.
@@ -193,6 +194,7 @@ function ReportCard({ report, onHandled }) {
               Ask for correction
             </button>
           )}
+          <RemovePhotoButton person={reported} />
           <button type="button" className="primary" disabled={busy} onClick={handleMarkHandled}>
             Mark handled
           </button>

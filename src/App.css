@@ -156,6 +156,60 @@ h1 {
   font-size: 18px;
 }
 
+/* Profile pictures (item 5): the photo fills the circle. */
+.avatar.has-photo {
+  overflow: hidden;
+  background: var(--chip);
+}
+
+.avatar.has-photo img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.avatar-editor {
+  display: grid;
+  justify-items: center;
+  gap: 2px;
+  flex: 0 0 auto;
+}
+
+.avatar-editor .avatar.lg {
+  width: 72px;
+  height: 72px;
+  font-size: 22px;
+}
+
+.avatar-actions {
+  display: flex;
+  gap: 10px;
+}
+
+.avatar-actions .text-btn {
+  min-height: 44px;
+  margin-top: 0;
+  padding: 0 4px;
+}
+
+.avatar-error {
+  max-width: 220px;
+  text-align: center;
+}
+
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+  border: 0;
+}
+
 .tabs {
   display: flex;
   gap: 6px;

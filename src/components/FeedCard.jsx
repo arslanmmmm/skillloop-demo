@@ -2,11 +2,13 @@ import { useState } from 'react'
 import { useAuth } from '../hooks/useAuth.js'
 import { useAppData } from '../hooks/useAppData.js'
 import { useVote } from '../hooks/useVote.js'
-import { feedbackStats, formatPostedAt, initials, roleLabel, voteCount } from '../lib/helpers.js'
+import { feedbackStats, formatPostedAt, roleLabel, voteCount } from '../lib/helpers.js'
 import BlockConfirm from './BlockConfirm.jsx'
 import FeedbackThread from './FeedbackThread.jsx'
+import RemovePhotoButton from './RemovePhotoButton.jsx'
 import ReportForm from './ReportForm.jsx'
 import ReputationBadge from './ReputationBadge.jsx'
+import Avatar from './Avatar.jsx'
 
 export default function FeedCard({ item, author }) {
   const { profile } = useAuth()
@@ -29,7 +31,7 @@ export default function FeedCard({ item, author }) {
   return (
     <article className="card post">
       <div className="card-head">
-        <span className="avatar">{initials(author?.displayName || '?')}</span>
+        <Avatar person={author} />
         <div>
           <strong>
             {author?.displayName || 'Unknown'}{' '}
@@ -90,6 +92,8 @@ export default function FeedCard({ item, author }) {
             )}
           </span>
         )}
+        {/* Teachers and admins only; renders nothing for everyone else. */}
+        {!isOwn && <RemovePhotoButton person={author} />}
       </div>
       {panel === 'report' && (
         <ReportForm

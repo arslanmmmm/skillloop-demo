@@ -25,6 +25,8 @@ export function mapProfile(row, subjects = []) {
     requestedRole: row.requested_role ?? null,
     // Admins approve teacher sign-ups on the Admin page (set in the SQL editor only).
     isAdmin: Boolean(row.is_admin),
+    // Path of the profile picture in the avatars bucket, or null (initials).
+    avatarUrl: row.avatar_url ?? null,
     offers: mine.filter((item) => item.kind === 'offer').map((item) => item.subject),
     needs: mine.filter((item) => item.kind === 'need').map((item) => item.subject),
     createdAt: row.created_at,
@@ -272,6 +274,16 @@ export function friendlyError(err) {
   }
   if (/invalid login credentials/i.test(message)) {
     return 'Wrong email or password. Please try again.'
+  }
+  // Storage (profile pictures)
+  if (/mime type|not supported/i.test(message)) {
+    return 'Choose a JPG, PNG or WebP picture. GIFs and videos are not allowed.'
+  }
+  if (/exceeded the maximum allowed size|payload too large/i.test(message)) {
+    return 'This picture is too big. Choose one under 2 MB.'
+  }
+  if (/bucket not found/i.test(message)) {
+    return 'Profile pictures are not switched on yet. Please try again later.'
   }
   if (/failed to fetch|networkerror|load failed|network request failed/i.test(message)) {
     return 'Could not reach the server. Check your internet connection and try again.'
