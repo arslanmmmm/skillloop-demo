@@ -49,11 +49,16 @@ export default function AppLayout() {
     return (
       <div className="boot">
         <div className="card auth-card">
-          <p className="form-error">{profileError}</p>
-          <p className="hint">
-            If tables are missing, run <code>supabase/schema.sql</code> in the SQL
-            Editor, then try again.
+          <p className="form-error" role="alert">
+            We could not load your profile. {profileError}
           </p>
+          {/* Setup hint for developers only; students never see it. */}
+          {import.meta.env.DEV && (
+            <p className="hint">
+              If tables are missing, run <code>supabase/schema.sql</code> in the SQL
+              Editor, then try again.
+            </p>
+          )}
           <button type="button" className="primary" onClick={refreshProfile}>
             Try again
           </button>

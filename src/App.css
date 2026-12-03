@@ -606,6 +606,18 @@ h2 {
   font-size: 14px;
   box-shadow: 0 8px 24px rgba(16, 24, 40, 0.18);
   max-width: 520px;
+  z-index: 30;
+}
+
+/* Phones: show messages at the top. At the bottom they hide behind the
+   keyboard and the floating Write button (pilot test, 22 Nov). */
+@media (max-width: 640px) {
+  .toast {
+    bottom: auto;
+    top: calc(env(safe-area-inset-top) + 12px);
+    width: calc(100% - 32px);
+    text-align: center;
+  }
 }
 
 .badge {

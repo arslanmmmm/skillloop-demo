@@ -396,9 +396,12 @@ export function DataProvider({ children }) {
         .select('*')
         .single()
       if (insertError) throw insertError
-      setExplanations((list) => [mapExplanation(data), ...list])
-      await refreshReputation()
-      return mapExplanation(data)
+      const mapped = mapExplanation(data)
+      setExplanations((list) => mergeById(list, [mapped], newestFirst))
+      // The post is saved at this point. A failed reputation refresh must not
+      // show "failed" and make the student post it again.
+      refreshReputation().catch((err) => console.error('[SkillLoop] reputation refresh', err))
+      return mapped
     },
     [profile?.id, refreshReputation],
   )
@@ -459,7 +462,8 @@ export function DataProvider({ children }) {
         .single()
       if (insertError) throw insertError
       const mapped = mapHelpRequest(data)
-      setHelpRequests((list) => [mapped, ...list])
+      // Realtime may have added this row already; keep one copy.
+      setHelpRequests((list) => [mapped, ...list.filter((item) => item.id !== mapped.id)])
       showToast(`Request sent to ${helperName}. They can accept or decline.`)
       return mapped
     },

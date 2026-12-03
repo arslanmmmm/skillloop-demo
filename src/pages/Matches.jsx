@@ -246,7 +246,6 @@ export default function MatchesPage() {
                           helper={user}
                           subject={subject}
                           onSend={sendHelpRequest}
-                          onError={showToast}
                           onClose={() => setOpenFormFor('')}
                         />
                       ) : (
@@ -391,18 +390,26 @@ function RequestDetails({ subject, topic, message }) {
   )
 }
 
-function RequestForm({ helper, subject, onSend, onError, onClose }) {
+// Errors are shown inside the form, next to the button: a toast at the bottom
+// of the screen is hidden behind the iPhone keyboard (pilot test, 22 Nov).
+function RequestForm({ helper, subject, onSend, onClose }) {
   const [topic, setTopic] = useState('')
   const [message, setMessage] = useState('')
   const [busy, setBusy] = useState(false)
+  const [formError, setFormError] = useState('')
   // Blocks a second submit in the same instant, before `busy` disables the button.
   const sending = useRef(false)
 
   async function submit(event) {
     event.preventDefault()
     const cleanTopic = topic.trim()
-    if (!cleanTopic || sending.current) return
+    if (sending.current) return
+    if (!cleanTopic) {
+      setFormError('Say what topic you need help with.')
+      return
+    }
     sending.current = true
+    setFormError('')
     setBusy(true)
     try {
       await onSend({
@@ -414,7 +421,7 @@ function RequestForm({ helper, subject, onSend, onError, onClose }) {
       })
       onClose()
     } catch (err) {
-      onError(friendlyError(err))
+      setFormError(friendlyError(err))
       setBusy(false)
     } finally {
       sending.current = false
@@ -447,11 +454,16 @@ function RequestForm({ helper, subject, onSend, onError, onClose }) {
           placeholder="Say what you tried and where you got stuck."
         />
       </label>
+      {formError && (
+        <p className="form-error" role="alert">
+          {formError}
+        </p>
+      )}
       <div className="form-actions">
         <button type="button" className="text-btn cancel" onClick={onClose} disabled={busy}>
           Cancel
         </button>
-        <button type="submit" className="primary" disabled={busy || !topic.trim()}>
+        <button type="submit" className="primary" disabled={busy}>
           {busy ? 'Sending…' : 'Send request'}
         </button>
       </div>

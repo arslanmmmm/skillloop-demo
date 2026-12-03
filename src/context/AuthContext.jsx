@@ -141,8 +141,12 @@ export function AuthProvider({ children }) {
       })
       if (error) throw error
       if (!data.session) {
-        throw new Error(
-          'Account created, but email confirmation is still on. Turn it off in Supabase Auth settings, or confirm the email, then sign in.',
+        // P0001 makes friendlyError show this text as it is.
+        throw Object.assign(
+          new Error(
+            'Your account is created. Open the confirmation link we emailed you, then come back and sign in.',
+          ),
+          { code: 'P0001' },
         )
       }
       setSession(data.session)
