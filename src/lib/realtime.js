@@ -28,3 +28,13 @@ export function onTabShown(onShow) {
   document.addEventListener('visibilitychange', handler)
   return () => document.removeEventListener('visibilitychange', handler)
 }
+
+// Safety net under live updates: while the tab is visible, call `check` every
+// `ms`. If Realtime events ever stop arriving without an error (seen in the
+// iPhone test, 3 Dec), changes still show up within that time.
+export function pollWhileVisible(check, ms) {
+  const timer = window.setInterval(() => {
+    if (document.visibilityState === 'visible') check()
+  }, ms)
+  return () => window.clearInterval(timer)
+}

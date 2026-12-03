@@ -28,7 +28,9 @@ import {
 import { feedSubject } from '../lib/feedSubject.js'
 import { useAuth } from '../hooks/useAuth.js'
 import { useShowToast } from '../hooks/useShowToast.js'
-import { onTabShown, subscribeWithResync } from '../lib/realtime.js'
+import { onTabShown, pollWhileVisible, subscribeWithResync } from '../lib/realtime.js'
+
+const HELP_REQUESTS_POLL_MS = 20_000
 import { DataContext } from './contexts.js'
 
 export function DataProvider({ children }) {
@@ -190,10 +192,17 @@ export function DataProvider({ children }) {
 
   useEffect(() => {
     if (!meId) return undefined
-    return onTabShown(() => {
+    const stopTab = onTabShown(() => {
       resyncHelpRequests()
       resyncRatings()
     })
+    // New requests and accept/decline appear within 20 s even if a live
+    // update is lost.
+    const stopPoll = pollWhileVisible(resyncHelpRequests, HELP_REQUESTS_POLL_MS)
+    return () => {
+      stopTab()
+      stopPoll()
+    }
   }, [meId, resyncHelpRequests, resyncRatings])
 
   useEffect(() => {

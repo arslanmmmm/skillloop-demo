@@ -22,6 +22,7 @@ checks(step, what, ok) as (values
   ('007', 'new teachers lose blocks they made as students', exists (select 1 from fn where proname = 'clear_blocks_by_new_teacher') and exists (select 1 from trg where tgname = 'profiles_clear_teacher_blocks')),
   ('008', 'nobody can make themselves admin or teacher',  exists (select 1 from fn where proname = 'protect_profile_role' and prosrc like '%new.is_admin := old.is_admin%')),
   ('008', 'admin page functions',                         (select count(*) from fn where proname in ('is_admin', 'list_teacher_requests', 'list_teachers', 'decide_teacher')) = 4),
-  ('014', 'teachers cannot see reports about themselves', (select count(*) from pg_policies where schemaname = 'public' and tablename = 'reports' and qual like '%reported_user_id%') = 2)
+  ('014', 'teachers cannot see reports about themselves', (select count(*) from pg_policies where schemaname = 'public' and tablename = 'reports' and qual like '%reported_user_id%') = 2),
+  ('016', 'only admins remove someone else''s photo',     exists (select 1 from fn where proname = 'can_moderate_avatar' and prosrc like '%is_admin%' and prosrc not like '%is_teacher%'))
 )
 select step, what, case when ok then '✅' else '❌ MISSING' end as result from checks order by step;

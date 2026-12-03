@@ -1592,12 +1592,57 @@ h2 {
   margin-top: 12px;
 }
 
-/* Step 5: report and block */
+/* Report, Block and (admins) Remove photo: quiet grey text buttons pushed to
+   the right, the same on phone and desktop, so they read as secondary to
+   Helpful/Comment but stay visible (iPhone test + ECC a11y review, 3 Dec). */
 .safety-actions {
   display: inline-flex;
-  flex-wrap: wrap;
-  gap: 8px;
+  align-items: center;
+  gap: 4px;
   margin-left: auto;
+}
+
+.safety-btn {
+  position: relative;
+  padding: 4px 6px;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: var(--muted);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 500;
+  text-decoration: underline;
+  text-decoration-color: color-mix(in srgb, var(--muted) 45%, transparent);
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+
+/* Small to look at, 44px tall to tap. */
+.safety-btn::after {
+  content: '';
+  position: absolute;
+  inset: -11px -3px;
+}
+
+.safety-btn:hover {
+  color: var(--accent);
+}
+
+.safety-btn[aria-expanded='true'] {
+  color: var(--ink);
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.safety-btn:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
+.safety-btn:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
 }
 
 .safety-panel {
@@ -1675,9 +1720,19 @@ h2 {
 
 .chat-tools {
   display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-  flex: 1 1 100%;
+  align-items: center;
+  gap: 4px;
+  flex: 0 0 auto;
+  margin-left: auto;
+}
+
+/* Name row: avatar, name, Report/Block on the right; the topic underneath. */
+.chat-head .chat-topic {
+  order: 2;
+}
+
+.chat-head .block-confirm {
+  order: 3;
 }
 
 .chat-head .block-confirm {
@@ -2114,10 +2169,12 @@ h2 {
      (--chat-top/--chat-height follow window.visualViewport, see Chat.jsx), so
      the message box is visible when the chat opens and stays right above the
      keyboard while typing. Only the middle part scrolls. */
-  html.chat-open,
+  /* The page under the chat can move a little (80px), so a swipe on the
+     header or message box lets the browser show/hide its own toolbar (e.g.
+     Chrome's bottom bar on iPhone). The chat itself stays fixed and keeps
+     following the visible screen, keyboard included (iPhone test, 3 Dec). */
   html.chat-open body {
-    overflow: hidden;
-    overscroll-behavior: none;
+    min-height: calc(100lvh + 80px);
   }
 
   .shell.on-chat .shell-header {
@@ -2178,33 +2235,11 @@ h2 {
     overflow: hidden;
   }
 
-  /* Report and Block sit on the name row, so they stay reachable while
-     typing without taking a row of their own. */
-  .chat-tools {
-    flex: 0 0 auto;
-    gap: 6px;
-  }
-
-  /* Name row: avatar, name, Report/Block; the topic goes underneath. */
-  .chat-head .chat-topic {
-    order: 2;
-  }
-
-  .chat-head .block-confirm {
-    order: 3;
-  }
-
   /* The fixed header never takes more than half the chat (e.g. while the
      Block confirmation is open); beyond that it scrolls. */
   .chat-top {
     max-height: 50%;
     overflow-y: auto;
-  }
-
-  .chat-tools .react {
-    min-height: 44px;
-    padding: 6px 12px;
-    font-size: 13px;
   }
 
   .chat-scroll {
@@ -2270,11 +2305,6 @@ h2 {
   .link-btn,
   .form select {
     min-height: 44px;
-  }
-
-  /* Report and Block wrap under the other buttons instead of being pushed right. */
-  .safety-actions {
-    margin-left: 0;
   }
 
   .tab {

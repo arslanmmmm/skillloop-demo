@@ -70,30 +70,33 @@ export default function FeedCard({ item, author }) {
             {stats.average.toFixed(1)} clarity
           </span>
         )}
-        {canReport && (
+        {/* Safety actions: small grey text on the right, same on phone and
+            desktop (iPhone test, 3 Dec). Remove photo shows for admins only. */}
+        {!isOwn && (
           <span className="safety-actions">
-            <button
-              type="button"
-              className={panel === 'report' ? 'react on' : 'react'}
-              aria-expanded={panel === 'report'}
-              onClick={() => setPanel(panel === 'report' ? '' : 'report')}
-            >
-              Report
-            </button>
-            {author?.role !== 'teacher' && (
+            {canReport && (
               <button
                 type="button"
-                className={panel === 'block' ? 'react on' : 'react'}
+                className="safety-btn"
+                aria-expanded={panel === 'report'}
+                onClick={() => setPanel(panel === 'report' ? '' : 'report')}
+              >
+                Report
+              </button>
+            )}
+            {canReport && author?.role !== 'teacher' && (
+              <button
+                type="button"
+                className="safety-btn"
                 aria-expanded={panel === 'block'}
                 onClick={() => setPanel(panel === 'block' ? '' : 'block')}
               >
                 Block
               </button>
             )}
+            <RemovePhotoButton person={author} />
           </span>
         )}
-        {/* Teachers and admins only; renders nothing for everyone else. */}
-        {!isOwn && <RemovePhotoButton person={author} />}
       </div>
       {panel === 'report' && (
         <ReportForm

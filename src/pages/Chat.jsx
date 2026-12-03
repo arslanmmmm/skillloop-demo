@@ -4,7 +4,7 @@ import { useAuth } from '../hooks/useAuth.js'
 import { useAppData } from '../hooks/useAppData.js'
 import { supabase } from '../lib/supabaseClient.js'
 import { formatTimeAgo, friendlyError, mapMessage, roleLabel } from '../lib/helpers.js'
-import { onTabShown, subscribeWithResync } from '../lib/realtime.js'
+import { onTabShown, pollWhileVisible, subscribeWithResync } from '../lib/realtime.js'
 import BlockConfirm from '../components/BlockConfirm.jsx'
 import ReportForm from '../components/ReportForm.jsx'
 import Avatar from '../components/Avatar.jsx'
@@ -65,6 +65,7 @@ function scrollToNewest(area) {
   else window.scrollTo({ top: document.documentElement.scrollHeight })
 }
 
+const CHAT_POLL_MS = 10_000
 const MESSAGE_MAX = 1000
 const COMMENT_MAX = 300
 const HELP_WORDS = ['', 'Not helpful', 'A little helpful', 'Helpful', 'Very helpful', 'Extremely helpful']
@@ -149,7 +150,7 @@ export default function ChatPage() {
             {hasChat && (
               <button
                 type="button"
-                className={panel === 'report' ? 'react on' : 'react'}
+                className="safety-btn"
                 aria-expanded={panel === 'report'}
                 aria-label="Report a message"
                 onClick={() => setPanel(panel === 'report' ? '' : 'report')}
@@ -161,7 +162,7 @@ export default function ChatPage() {
             {!blocked && profile.role !== 'teacher' && (
               <button
                 type="button"
-                className={panel === 'block' ? 'react on' : 'react'}
+                className="safety-btn"
                 aria-expanded={panel === 'block'}
                 onClick={() => setPanel(panel === 'block' ? '' : 'block')}
               >
@@ -489,10 +490,13 @@ function ChatThread({
       onLiveChange: (isLive) => alive && setLive(isLive),
     })
     const stopWatchingTab = onTabShown(load)
+    // New messages appear within 10 s even if a live update is lost.
+    const stopPolling = pollWhileVisible(load, CHAT_POLL_MS)
 
     return () => {
       alive = false
       stopWatchingTab()
+      stopPolling()
       supabase.removeChannel(channel)
     }
   }, [request.id, loadAttempt])

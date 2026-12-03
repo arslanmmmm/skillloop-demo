@@ -3,9 +3,8 @@ import { useAuth } from '../hooks/useAuth.js'
 import { useAppData } from '../hooks/useAppData.js'
 import { friendlyError } from '../lib/helpers.js'
 
-// Teachers can remove a student's picture and admins anyone's (e.g. after a
-// report). Shown only to them and only when there is a picture; the database
-// checks the same rule (can_moderate_avatar).
+// Admins can remove someone's picture (e.g. after a report). Shown only to
+// admins and only when there is a picture.
 export default function RemovePhotoButton({ person }) {
   const { profile } = useAuth()
   const { removeAvatarAsModerator } = useAppData()
@@ -14,10 +13,9 @@ export default function RemovePhotoButton({ person }) {
   const running = useRef(false)
   const buttonRef = useRef(null)
 
-  const allowed =
-    person?.avatarUrl &&
-    person.id !== profile?.id &&
-    (profile?.isAdmin || (profile?.role === 'teacher' && person.role !== 'teacher'))
+  // Only admins remove someone else's photo (owner's decision, 3 Dec);
+  // the database checks the same rule (can_moderate_avatar, migration 016).
+  const allowed = person?.avatarUrl && person.id !== profile?.id && profile?.isAdmin
   if (!allowed) return null
 
   async function handleClick() {
@@ -44,7 +42,7 @@ export default function RemovePhotoButton({ person }) {
 
   return (
     <>
-      <button ref={buttonRef} type="button" className="react" disabled={busy} onClick={handleClick}>
+      <button ref={buttonRef} type="button" className="safety-btn" disabled={busy} onClick={handleClick}>
         {busy ? 'Removing…' : 'Remove photo'}
       </button>
       {error && (
