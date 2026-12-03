@@ -13,8 +13,14 @@ export default function SubjectChips({ value, onChange }) {
       if (!row) return
       const chip = row.querySelector(`[data-value="${CSS.escape(value)}"]`)
       if (!chip) return
-      const target = chip.offsetLeft - (row.clientWidth - chip.offsetWidth) / 2
-      row.scrollTo({ left: Math.max(0, target), behavior: 'smooth' })
+      // Measured against the row itself; an instant jump, because a smooth
+      // scroll started while the page is still rendering can stop halfway.
+      const target =
+        chip.getBoundingClientRect().left -
+        row.getBoundingClientRect().left +
+        row.scrollLeft -
+        (row.clientWidth - chip.offsetWidth) / 2
+      row.scrollLeft = Math.max(0, target)
     },
     [value],
   )

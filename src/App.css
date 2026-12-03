@@ -1064,6 +1064,25 @@ h2 {
   align-self: flex-start;
 }
 
+/* Phones: photo and name side by side, "Edit profile" on its own row, so the
+   text is not squeezed into a narrow column. */
+@media (max-width: 640px) {
+  .profile-hero {
+    flex-wrap: wrap;
+    align-items: flex-start;
+  }
+
+  .profile-hero > div:not(.avatar-editor) {
+    flex: 1 1 0;
+    min-width: 0;
+  }
+
+  .profile-hero .edit-profile-btn {
+    margin-left: 0;
+    flex: 1 1 100%;
+  }
+}
+
 .form-actions {
   display: flex;
   justify-content: flex-end;
@@ -1775,6 +1794,18 @@ h2 {
   .chip-bar {
     margin: 0 -16px 12px;
     padding: 8px 16px;
+  }
+}
+
+/* Wide screens: every subject visible, no sideways scrolling. */
+@media (min-width: 641px) {
+  .chip-row {
+    flex-wrap: wrap;
+    overflow-x: visible;
+  }
+
+  .chip {
+    min-height: 40px;
   }
 }
 

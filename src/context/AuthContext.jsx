@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { clearPrefetch } from '../lib/explanationPages.js'
 import { supabase } from '../lib/supabaseClient.js'
 import { friendlyError, mapProfile, subjectRows } from '../lib/helpers.js'
@@ -45,6 +45,10 @@ export function AuthProvider({ children }) {
     }
   }, [])
 
+  // The account whose profile is loaded, so repeated auth events for the same
+  // account do not reload it.
+  const shownUserId = useRef(undefined)
+
   useEffect(() => {
     let alive = true
 
@@ -57,17 +61,28 @@ export function AuthProvider({ children }) {
       // Start the profile load, then let the app start loading its data at the
       // same time instead of waiting for the profile first (item 4, 22 Nov).
       // The layout shows "Loading your profile…" until the profile arrives.
+      shownUserId.current = nextSession?.user?.id
       const profileDone = loadProfile(nextSession?.user?.id)
       setLoading(false)
       await profileDone
     })
 
+    // Supabase repeats SIGNED_IN (e.g. each time a phone brings the tab back)
+    // and sends TOKEN_REFRESHED every hour. Only a different account, or a
+    // changed user, needs the profile again; the rest just keeps the session
+    // fresh without re-rendering the whole app (pilot test, 22 Nov).
     const { data: sub } = supabase.auth.onAuthStateChange((event, nextSession) => {
       if (event === 'INITIAL_SESSION') return
-      setSession(nextSession)
-      setUser(nextSession?.user ?? null)
+      const nextUser = nextSession?.user ?? null
+      setSession((prev) =>
+        prev?.access_token === nextSession?.access_token ? prev : nextSession,
+      )
+      setUser((prev) => (prev?.id === nextUser?.id ? prev : nextUser))
+      const changedUser = nextUser?.id !== shownUserId.current
+      if (!changedUser && event !== 'USER_UPDATED') return
+      shownUserId.current = nextUser?.id
       window.setTimeout(() => {
-        loadProfile(nextSession?.user?.id)
+        loadProfile(nextUser?.id)
       }, 0)
     })
 

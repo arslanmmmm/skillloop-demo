@@ -1,3 +1,4 @@
+import { useEffect } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import FeedCard, { FeedSkeleton } from '../components/FeedCard.jsx'
 import LoadMore from '../components/LoadMore.jsx'
@@ -16,8 +17,12 @@ export default function FeedPage() {
     subject,
   })
 
+  // Remember the subject on screen, however it got there (tap, link, Back).
+  useEffect(() => {
+    saveFeedSubject(subject)
+  }, [subject])
+
   function changeSubject(next) {
-    saveFeedSubject(next)
     setParams(next === 'all' ? {} : { subject: next }, { replace: true })
   }
 
