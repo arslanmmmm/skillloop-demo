@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { FeedSkeleton } from '../components/FeedCard.jsx'
 import ReputationBadge from '../components/ReputationBadge.jsx'
@@ -43,6 +43,7 @@ export default function MatchesPage() {
   // Which helper's request form is open, so only one is open at a time.
   const [openFormFor, setOpenFormFor] = useState('')
   const [showPast, setShowPast] = useState(false)
+  const focusPast = useRef(false)
   // The request being accepted or declined. The ref blocks a second click in
   // the same instant; the state disables both buttons until the save finishes.
   const responding = useRef(null)
@@ -93,13 +94,22 @@ export default function MatchesPage() {
   }
 
   // From a helper card: switch to Requests with the past list open and in view.
+  // Focus moves to the past list once it is on screen, so screen-reader users
+  // are not left on a button that just disappeared.
   function openPastChats() {
+    focusPast.current = true
     setShowPast(true)
     showTab('requests')
-    window.setTimeout(() => {
-      document.getElementById('past-chats')?.scrollIntoView({ block: 'start' })
-    }, 0)
   }
+
+  useEffect(() => {
+    if (!focusPast.current || tab !== 'requests') return
+    const toggle = document.getElementById('past-chats')
+    if (!toggle) return
+    focusPast.current = false
+    toggle.scrollIntoView({ block: 'start' })
+    toggle.focus({ preventScroll: true })
+  }, [tab, showPast])
 
   // Finished chats with this person (any subject), shown under Requests.
   function pastChatCount(helperId) {
@@ -279,7 +289,12 @@ export default function MatchesPage() {
                         </button>
                       ))}
                     {pastCount > 0 && (
-                      <button type="button" className="text-btn past-chats-link" onClick={openPastChats}>
+                      <button
+                        type="button"
+                        className="text-btn past-chats-link"
+                        aria-label={`Past chats with ${user.displayName} (${pastCount}), opens Requests`}
+                        onClick={openPastChats}
+                      >
                         Past chats with {user.displayName} ({pastCount})
                       </button>
                     )}

@@ -33,6 +33,12 @@ function followVisualViewport() {
   }
 }
 
+// Screen readers start at the other person's name when a chat opens, instead
+// of wherever the previous page left focus. No scrolling, no keyboard.
+function focusOnOpen(heading) {
+  heading?.focus({ preventScroll: true })
+}
+
 // Near the bottom = the newest messages are on screen.
 const NEAR_BOTTOM_PX = 250
 
@@ -72,15 +78,20 @@ export default function ChatPage() {
 
   useEffect(() => followVisualViewport(), [])
 
-  if (loading) {
-    return <p className="hint">Loading chat…</p>
-  }
-
-  if (!request) {
+  // Same full-screen layout as a chat (the page is locked on phones), with Back.
+  if (loading || !request) {
     return (
-      <section>
-        <BackLink />
-        <p className="empty">This chat does not exist, or you are not part of it.</p>
+      <section className="chat">
+        <div className="chat-top">
+          <BackLink />
+        </div>
+        <div className="chat-scroll">
+          {loading ? (
+            <p className="hint">Loading chat…</p>
+          ) : (
+            <p className="empty">This chat does not exist, or you are not part of it.</p>
+          )}
+        </div>
       </section>
     )
   }
@@ -117,13 +128,15 @@ export default function ChatPage() {
   )
 
   return (
-    <section className="chat">
+    <section className="chat" aria-label={`Chat with ${otherName}`}>
       <div className="chat-top">
         <BackLink />
         <div className="card chat-head">
           <Avatar person={other} name={otherName} size="sm" />
           <div className="chat-who">
-            <strong>{otherName}</strong>
+            <h2 className="chat-name" ref={focusOnOpen} tabIndex={-1}>
+              {otherName}
+            </h2>
             <p className="meta">
               {roleLabel(other)} · {isHelper ? 'asked you for help' : 'is helping you'}
             </p>
@@ -137,9 +150,10 @@ export default function ChatPage() {
                 type="button"
                 className={panel === 'report' ? 'react on' : 'react'}
                 aria-expanded={panel === 'report'}
+                aria-label="Report a message"
                 onClick={() => setPanel(panel === 'report' ? '' : 'report')}
               >
-                Report a message
+                Report
               </button>
             )}
             {/* Teachers end a chat by resolving it; they do not block students. */}
@@ -168,6 +182,13 @@ export default function ChatPage() {
           meId={profile.id}
           userById={userById}
           readOnly={request.status === 'resolved' || blocked}
+          // A finished chat the student still has to rate opens at the top,
+          // where the rating form is.
+          startAtTop={
+            request.status === 'resolved' &&
+            !isHelper &&
+            !helpRatings.some((item) => item.requestId === request.id)
+          }
           reportMode={panel === 'report'}
           onReportDone={() => setPanel('')}
         >
@@ -355,12 +376,21 @@ function Stars({ value }) {
 function BackLink() {
   return (
     <Link to="/matches?tab=requests" className="back-link">
-      ← Back to Help
+      <span aria-hidden="true">←</span> Back to Help
     </Link>
   )
 }
 
-function ChatThread({ request, meId, userById, readOnly, reportMode, onReportDone, children }) {
+function ChatThread({
+  request,
+  meId,
+  userById,
+  readOnly,
+  startAtTop = false,
+  reportMode,
+  onReportDone,
+  children,
+}) {
   const [messages, setMessages] = useState([])
   const [loaded, setLoaded] = useState(false)
   const [loadError, setLoadError] = useState('')
@@ -432,11 +462,15 @@ function ChatThread({ request, meId, userById, readOnly, reportMode, onReportDon
   useEffect(() => {
     if (!loaded) return
     const mineLast = messages.at(-1)?.senderId === meId
-    if (firstScroll.current || mineLast || distanceFromBottom(scrollRef.current) < NEAR_BOTTOM_PX) {
+    if (firstScroll.current) {
       firstScroll.current = false
+      if (!startAtTop) scrollToNewest(scrollRef.current)
+      return
+    }
+    if (mineLast || distanceFromBottom(scrollRef.current) < NEAR_BOTTOM_PX) {
       scrollToNewest(scrollRef.current)
     }
-  }, [loaded, messages, meId])
+  }, [loaded, messages, meId, startAtTop])
 
   // When the keyboard opens (or closes) the chat gets shorter (or taller):
   // keep the newest messages in view if they were in view before.
@@ -447,8 +481,18 @@ function ChatThread({ request, meId, userById, readOnly, reportMode, onReportDon
     const before = () => {
       wasNearBottom = distanceFromBottom(scrollRef.current) < NEAR_BOTTOM_PX
     }
+    // Runs a frame later, after the chat has been resized for the keyboard.
+    // Only the message box pulls the newest messages into view; any other
+    // field (rating comment, report note) is just kept visible itself.
     const after = () => {
-      if (wasNearBottom) scrollToNewest(scrollRef.current)
+      window.requestAnimationFrame(() => {
+        const focused = document.activeElement
+        if (focused === inputRef.current) {
+          if (wasNearBottom) scrollToNewest(scrollRef.current)
+        } else if (focused?.matches?.('input, textarea') && scrollRef.current?.contains(focused)) {
+          focused.scrollIntoView({ block: 'nearest' })
+        }
+      })
     }
     const area = scrollRef.current
     area?.addEventListener('scroll', before, { passive: true })
@@ -519,7 +563,7 @@ function ChatThread({ request, meId, userById, readOnly, reportMode, onReportDon
           </button>
         </div>
       )}
-      <div className="chat-log" aria-live="polite">
+      <div className="chat-log" role="log" aria-live="polite" aria-relevant="additions" aria-label="Messages">
         {!loaded ? (
           <p className="muted">Loading messages…</p>
         ) : loadError ? (
@@ -541,7 +585,7 @@ function ChatThread({ request, meId, userById, readOnly, reportMode, onReportDon
                   )}
                   {/* Plain text on purpose: links are shown, never clickable. */}
                   <p className="msg-text">{item.body}</p>
-                  <span className="msg-time">
+                  <span className="msg-time" aria-hidden={item.pending ? 'true' : undefined}>
                     {item.pending ? 'Sending…' : formatTimeAgo(item.createdAt)}
                   </span>
                   {reportMode && !mine && reportingId !== item.id && (
