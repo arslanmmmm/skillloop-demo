@@ -1724,7 +1724,89 @@ h2 {
   }
 }
 
+/* "Write an explanation": a big button by the title on desktop, a floating
+   button on phones (pilot test, 22 Nov). */
+.feed-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  margin-bottom: 8px;
+}
+
+.feed-head h2 {
+  margin: 0;
+}
+
+.write-cta.primary {
+  margin-top: 0;
+  min-height: 48px;
+  padding: 12px 22px;
+  font-size: 16px;
+}
+
+.write-fab {
+  display: none;
+}
+
+.empty-prompt {
+  display: grid;
+  justify-items: center;
+  gap: 4px;
+}
+
+.empty-prompt p {
+  margin: 0;
+}
+
+@media (max-width: 640px) {
+  .write-cta {
+    display: none;
+  }
+
+  .write-fab {
+    position: fixed;
+    right: calc(16px + env(safe-area-inset-right));
+    bottom: calc(16px + env(safe-area-inset-bottom));
+    z-index: 15;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    min-width: 44px;
+    min-height: 52px;
+    padding: 0 20px;
+    border-radius: 999px;
+    background: var(--accent);
+    color: #fff;
+    font-size: 16px;
+    font-weight: 600;
+    text-decoration: none;
+    box-shadow: 0 6px 18px rgba(47, 111, 237, 0.35);
+  }
+
+  .write-fab span {
+    font-size: 22px;
+    line-height: 1;
+  }
+
+  /* Room under the last post so the floating button never covers its buttons
+     or "Load more". */
+  .feed-page {
+    padding-bottom: calc(76px + env(safe-area-inset-bottom));
+  }
+}
+
+.write-fab:focus-visible,
+.write-cta:focus-visible {
+  outline: 3px solid var(--ink);
+  outline-offset: 2px;
+}
+
 @media (forced-colors: active) {
+  .write-fab {
+    border: 2px solid ButtonText;
+  }
+
   .chip.on {
     border: 3px solid Highlight;
   }

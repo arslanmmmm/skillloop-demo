@@ -15,6 +15,10 @@ export default function WritePage() {
 
 function NewPost() {
   const { profile } = useAuth()
+  // From a filtered feed (/write?subject=Math) the form starts in that subject.
+  const [params] = useSearchParams()
+  const fromFeed = params.get('subject')
+  const startSubject = SUBJECTS.includes(fromFeed) ? fromFeed : profile.offers[0] || SUBJECTS[0]
   const { addExplanation, showToast } = useAppData()
   const navigate = useNavigate()
 
@@ -32,7 +36,7 @@ function NewPost() {
         someone else raises your reputation in that subject.
       </p>
       <ExplanationForm
-        initial={{ subject: profile.offers[0] || SUBJECTS[0], title: '', text: '' }}
+        initial={{ subject: startSubject, title: '', text: '' }}
         submitLabel="Publish to the board"
         busyLabel="Publishing…"
         onSubmit={publish}

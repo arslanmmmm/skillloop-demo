@@ -1,4 +1,4 @@
-import { useSearchParams } from 'react-router-dom'
+import { Link, useSearchParams } from 'react-router-dom'
 import FeedCard, { FeedSkeleton } from '../components/FeedCard.jsx'
 import LoadMore from '../components/LoadMore.jsx'
 import SubjectChips from '../components/SubjectChips.jsx'
@@ -44,9 +44,18 @@ export default function FeedPage() {
     setParams(next === 'all' ? {} : { subject: next }, { replace: true })
   }
 
+  // Writing from a filtered feed starts in that subject.
+  const writeLink = subject === 'all' ? '/write' : `/write?subject=${encodeURIComponent(subject)}`
+
   return (
-    <section>
-      <h2>Explanation board</h2>
+    <section className="feed-page">
+      <div className="feed-head">
+        <h2>Explanation board</h2>
+        {/* Desktop: a big button by the title. Phones get the floating one below. */}
+        <Link to={writeLink} className="primary link-btn write-cta">
+          Write an explanation
+        </Link>
+      </div>
       <SubjectChips value={subject} onChange={changeSubject} />
       <p className="hint">
         Vote once if an explanation helped you. You cannot vote on your own
@@ -57,11 +66,16 @@ export default function FeedPage() {
       {isLoading ? (
         <FeedSkeleton />
       ) : items.length === 0 && !error ? (
-        <p className="empty">
-          {subject === 'all'
-            ? 'No explanations yet. Write the first one.'
-            : `No ${subject} explanations yet. Write the first one.`}
-        </p>
+        <div className="empty empty-prompt">
+          <p>
+            {subject === 'all'
+              ? 'No explanations yet. Explain something you know well and help a classmate.'
+              : `No ${subject} explanations yet. Be the first to explain a ${subject} topic!`}
+          </p>
+          <Link to={writeLink} className="primary link-btn">
+            Write an explanation
+          </Link>
+        </div>
       ) : (
         <div className="stack">
           {items.map((item) => (
@@ -72,6 +86,9 @@ export default function FeedPage() {
       {!isLoading && (
         <LoadMore hasMore={hasMore} loadingMore={loadingMore} error={error} onLoadMore={loadMore} />
       )}
+      <Link to={writeLink} className="write-fab" aria-label="Write an explanation">
+        <span aria-hidden="true">+</span> Write
+      </Link>
     </section>
   )
 }
