@@ -1747,10 +1747,90 @@ create index if not exists feedback_explanation_created_idx
 create index if not exists help_requests_requester_recent_idx
   on public.help_requests (requester_id, created_at desc);
 
+
 -- ---------------------------------------------------------------------------
 -- Same as migrations/010_rating_summary_invoker.sql
 -- ---------------------------------------------------------------------------
+create schema if not exists private;
+revoke all on schema private from public, anon;
+grant usage on schema private to authenticated;
+
+create or replace function private.helper_rating_summary()
+returns table (helper_id uuid, average numeric, ratings integer)
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+  select
+    r.helper_id,
+    round(avg(r.rating)::numeric, 1) as average,
+    count(*)::integer as ratings
+  from public.help_ratings r
+  group by r.helper_id
+$$;
+
+revoke all on function private.helper_rating_summary() from public, anon;
+grant execute on function private.helper_rating_summary() to authenticated;
+
+-- Same name and columns as before; only signed-in users can read it.
+create or replace view public.helper_rating_summary
+with (security_invoker = true) as
+select helper_id, average, ratings
+from private.helper_rating_summary();
+
+revoke all on public.helper_rating_summary from anon, public;
+grant select on public.helper_rating_summary to authenticated;
+
+notify pgrst, 'reload schema';
+
+-- Check (should list each helper once with their average, as before):
+--   select * from public.helper_rating_summary;
+-- And confirm the option is on:
+--   select relname, reloptions from pg_class where relname = 'helper_rating_summary';
+
 
 -- ---------------------------------------------------------------------------
 -- Same as migrations/011_rls_initplan.sql
 -- ---------------------------------------------------------------------------
+do $$
+declare
+  pol record;
+  -- How Postgres prints an already wrapped call; protected from double wrapping.
+  wrapped constant text := '( SELECT auth.uid() AS uid)';
+  marker constant text := '__skillloop_uid__';
+  new_qual text;
+  new_check text;
+  stmt text;
+begin
+  for pol in
+    select schemaname, tablename, policyname, qual, with_check
+    from pg_policies
+    where schemaname = 'public'
+      and (
+        replace(coalesce(qual, ''), wrapped, '') like '%auth.uid()%'
+        or replace(coalesce(with_check, ''), wrapped, '') like '%auth.uid()%'
+      )
+  loop
+    new_qual := replace(replace(replace(pol.qual, wrapped, marker), 'auth.uid()', '(select auth.uid())'), marker, wrapped);
+    new_check := replace(replace(replace(pol.with_check, wrapped, marker), 'auth.uid()', '(select auth.uid())'), marker, wrapped);
+
+    stmt := format('alter policy %I on %I.%I', pol.policyname, pol.schemaname, pol.tablename);
+    if new_qual is not null then
+      stmt := stmt || format(' using (%s)', new_qual);
+    end if;
+    if new_check is not null then
+      stmt := stmt || format(' with check (%s)', new_check);
+    end if;
+
+    raise notice '%', stmt;
+    execute stmt;
+  end loop;
+end;
+$$;
+
+-- Check: this should return no rows.
+--   select tablename, policyname from pg_policies
+--   where schemaname = 'public'
+--     and (replace(coalesce(qual, ''), '( SELECT auth.uid() AS uid)', '') like '%auth.uid()%'
+--       or replace(coalesce(with_check, ''), '( SELECT auth.uid() AS uid)', '') like '%auth.uid()%');
