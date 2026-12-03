@@ -53,8 +53,12 @@ export function AuthProvider({ children }) {
       const nextSession = data?.session ?? null
       setSession(nextSession)
       setUser(nextSession?.user ?? null)
-      await loadProfile(nextSession?.user?.id)
-      if (alive) setLoading(false)
+      // Start the profile load, then let the app start loading its data at the
+      // same time instead of waiting for the profile first (item 4, 22 Nov).
+      // The layout shows "Loading your profile…" until the profile arrives.
+      const profileDone = loadProfile(nextSession?.user?.id)
+      setLoading(false)
+      await profileDone
     })
 
     const { data: sub } = supabase.auth.onAuthStateChange((event, nextSession) => {

@@ -20,7 +20,10 @@ import {
   mergeById,
   newestFirst,
   pageKey,
+  prefetchFirstPage,
+  takePrefetched,
 } from '../lib/explanationPages.js'
+import { feedSubject } from '../lib/feedSubject.js'
 import { useAuth } from '../hooks/useAuth.js'
 import { DataContext } from './contexts.js'
 
@@ -87,6 +90,12 @@ export function DataProvider({ children }) {
   // true), and not at all if the provider unmounted meanwhile.
   useEffect(() => {
     let alive = true
+    // Opening the app on the feed: start its first page now, together with the
+    // core data and the profile, instead of after them (item 4, 22 Nov).
+    const { pathname, search } = window.location
+    if (pathname === '/feed' || pathname === '/') {
+      prefetchFirstPage({ subject: feedSubject(new URLSearchParams(search).get('subject')) })
+    }
     fetchCoreData().then(
       (data) => alive && applyCoreData(data),
       (err) => alive && failCoreData(err),
@@ -111,7 +120,7 @@ export function DataProvider({ children }) {
       if (pagesInFlight.current.has(key)) return
       pagesInFlight.current.add(key)
       try {
-        const result = await fetchExplanationPage(filters, before)
+        const result = await (takePrefetched(filters, before) ?? fetchExplanationPage(filters, before))
         mergeExplanationData(result)
         setExplanationPages((pages) => ({
           ...pages,
@@ -204,6 +213,18 @@ export function DataProvider({ children }) {
     setReputationByUser(buildReputationMap(data))
   }, [])
 
+  // A vote changes only the author's reputation in that subject by one, so it
+  // is updated here instead of reloading the whole view after every vote.
+  const bumpReputation = useCallback((authorId, subject, delta) => {
+    setReputationByUser((map) => {
+      const current = map[authorId]?.[subject] ?? 0
+      return {
+        ...map,
+        [authorId]: { ...map[authorId], [subject]: Math.max(0, current + delta) },
+      }
+    })
+  }, [])
+
   const toggleVote = useCallback(
     async (explanationId) => {
       const meId = profile?.id
@@ -257,7 +278,7 @@ export function DataProvider({ children }) {
             ),
           )
         }
-        await refreshReputation()
+        if (explanation) bumpReputation(explanation.authorId, explanation.subject, existing ? -1 : 1)
       } catch (err) {
         setVotes(previous)
         showToast(friendlyError(err))
@@ -265,7 +286,7 @@ export function DataProvider({ children }) {
         votesInFlight.current.delete(explanationId)
       }
     },
-    [profile?.id, explanations, votes, showToast, refreshReputation],
+    [profile?.id, explanations, votes, showToast, bumpReputation],
   )
 
   // Teachers only; the database rejects anyone else and records who reviewed it.
@@ -398,12 +419,11 @@ export function DataProvider({ children }) {
       if (insertError) throw insertError
       const mapped = mapExplanation(data)
       setExplanations((list) => mergeById(list, [mapped], newestFirst))
-      // The post is saved at this point. A failed reputation refresh must not
-      // show "failed" and make the student post it again.
-      refreshReputation().catch((err) => console.error('[SkillLoop] reputation refresh', err))
+      // A new post has no votes yet, so reputation does not change: no reload.
+      // (Before, a failed reload here reported a saved post as failed, bug #26.)
       return mapped
     },
-    [profile?.id, refreshReputation],
+    [profile?.id],
   )
 
   const addFeedback = useCallback(

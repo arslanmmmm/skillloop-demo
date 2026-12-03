@@ -1730,3 +1730,19 @@ notify pgrst, 'reload schema';
 -- update public.profiles set is_admin = true where id = '<auth user uuid>';
 -- Or approve a teacher request by hand:
 -- update public.profiles set role = 'teacher' where id = '<auth user uuid>';
+
+-- ---------------------------------------------------------------------------
+-- Feed indexes (same as migrations/009_feed_indexes.sql)
+-- ---------------------------------------------------------------------------
+create index if not exists explanations_subject_recent_idx
+  on public.explanations (subject, created_at desc, id desc);
+create index if not exists explanations_review_recent_idx
+  on public.explanations (review_status, created_at desc, id desc);
+create index if not exists explanations_author_recent_idx
+  on public.explanations (author_id, created_at desc, id desc);
+create index if not exists explanations_recent_idx
+  on public.explanations (created_at desc, id desc);
+create index if not exists feedback_explanation_created_idx
+  on public.feedback (explanation_id, created_at);
+create index if not exists help_requests_requester_recent_idx
+  on public.help_requests (requester_id, created_at desc);

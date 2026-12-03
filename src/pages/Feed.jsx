@@ -2,45 +2,22 @@ import { Link, useSearchParams } from 'react-router-dom'
 import FeedCard, { FeedSkeleton } from '../components/FeedCard.jsx'
 import LoadMore from '../components/LoadMore.jsx'
 import SubjectChips from '../components/SubjectChips.jsx'
-import { SUBJECTS } from '../config/subjects.js'
 import { useAppData } from '../hooks/useAppData.js'
+import { feedSubject, saveFeedSubject } from '../lib/feedSubject.js'
 import { usePagedExplanations } from '../hooks/usePagedExplanations.js'
-
-// The last subject picked, so the Feed tab opens with the same filter.
-const SUBJECT_KEY = 'skillloop.feedSubject'
-
-function savedSubject() {
-  try {
-    return sessionStorage.getItem(SUBJECT_KEY)
-  } catch {
-    return null
-  }
-}
-
-function saveSubject(subject) {
-  try {
-    sessionStorage.setItem(SUBJECT_KEY, subject)
-  } catch {
-    // Private mode can block storage; the address still keeps the filter.
-  }
-}
-
-function validSubject(value) {
-  return SUBJECTS.includes(value) ? value : 'all'
-}
 
 export default function FeedPage() {
   const { userById } = useAppData()
   // The subject lives in the address (?subject=Math) so Back keeps the filter;
   // without one (e.g. the Feed tab) the last choice is used.
   const [params, setParams] = useSearchParams()
-  const subject = validSubject(params.get('subject') ?? savedSubject())
+  const subject = feedSubject(params.get('subject'))
   const { items, isLoading, error, hasMore, loadingMore, loadMore } = usePagedExplanations({
     subject,
   })
 
   function changeSubject(next) {
-    saveSubject(next)
+    saveFeedSubject(next)
     setParams(next === 'all' ? {} : { subject: next }, { replace: true })
   }
 
