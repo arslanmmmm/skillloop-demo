@@ -121,7 +121,11 @@ export function DataProvider({ children }) {
       if (pagesInFlight.current.has(key)) return
       pagesInFlight.current.add(key)
       try {
-        const result = await (takePrefetched(filters, before) ?? fetchExplanationPage(filters, before))
+        const early = takePrefetched(filters, before)
+        // If the early request failed (e.g. a network blip), try once normally.
+        const result = early
+          ? await early.catch(() => fetchExplanationPage(filters, before))
+          : await fetchExplanationPage(filters, before)
         mergeExplanationData(result)
         setExplanationPages((pages) => ({
           ...pages,

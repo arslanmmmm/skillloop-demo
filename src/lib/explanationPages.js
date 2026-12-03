@@ -119,7 +119,8 @@ let prefetched = null
 
 export function prefetchFirstPage(filters) {
   const key = pageKey(filters)
-  if (prefetched?.key === key) return
+  // StrictMode runs the effect twice: reuse a fresh request for the same list.
+  if (prefetched?.key === key && Date.now() - prefetched.startedAt < PREFETCH_MAX_AGE_MS) return
   const promise = fetchExplanationPage(filters, null)
   // Errors are handled by whoever takes it; avoid an unhandled rejection.
   promise.catch(() => {})
@@ -132,4 +133,9 @@ export function takePrefetched(filters, before) {
   const { promise, startedAt } = prefetched
   prefetched = null
   return Date.now() - startedAt < PREFETCH_MAX_AGE_MS ? promise : null
+}
+
+// On sign-out: never hand the next account a page loaded for the previous one.
+export function clearPrefetch() {
+  prefetched = null
 }

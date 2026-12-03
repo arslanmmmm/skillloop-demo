@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
+import { clearPrefetch } from '../lib/explanationPages.js'
 import { supabase } from '../lib/supabaseClient.js'
 import { friendlyError, mapProfile, subjectRows } from '../lib/helpers.js'
 import { AuthContext } from './contexts.js'
@@ -175,6 +176,7 @@ export function AuthProvider({ children }) {
   const signOut = useCallback(async () => {
     const { error } = await supabase.auth.signOut()
     if (error) throw error
+    clearPrefetch()
     setProfile(null)
   }, [])
 

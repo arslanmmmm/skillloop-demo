@@ -1876,7 +1876,8 @@ as $$
       public.is_teacher()
       and exists (
         select 1 from public.profiles p, target t
-        where p.id = t.id and p.role <> 'teacher' and p.id <> (select auth.uid())
+        where p.id = t.id and p.role <> 'teacher' and not p.is_admin
+          and p.id <> (select auth.uid())
       )
     )
 $$;

@@ -125,19 +125,32 @@ function storagePath(avatarUrl) {
   return avatarUrl.split('?')[0]
 }
 
+// A failed link is retried soon instead of hiding pictures for an hour.
+const FAILED_RETRY_MS = 15 * 1000
+
 async function flush() {
   flushTimer = null
   const keys = [...waiting]
   waiting.clear()
   if (keys.length === 0) return
   const paths = [...new Set(keys.map(storagePath))]
-  const { data, error } = await supabase.storage
-    .from(BUCKET)
-    .createSignedUrls(paths, SIGNED_URL_SECONDS)
-  if (error) console.error('[SkillLoop] avatar links', error)
+  let data = null
+  try {
+    const result = await supabase.storage.from(BUCKET).createSignedUrls(paths, SIGNED_URL_SECONDS)
+    if (result.error) console.error('[SkillLoop] avatar links', result.error)
+    data = result.data
+  } catch (err) {
+    console.error('[SkillLoop] avatar links', err)
+  }
   const byPath = new Map((data ?? []).map((item) => [item.path, item.error ? null : item.signedUrl]))
-  const expiresAt = Date.now() + SIGNED_URL_SECONDS * 1000 - SIGNED_URL_MARGIN_MS
-  for (const key of keys) links.set(key, { url: byPath.get(storagePath(key)) ?? null, expiresAt })
+  const now = Date.now()
+  for (const key of keys) {
+    const url = byPath.get(storagePath(key)) ?? null
+    const expiresAt = url
+      ? now + SIGNED_URL_SECONDS * 1000 - SIGNED_URL_MARGIN_MS
+      : now + FAILED_RETRY_MS
+    links.set(key, { url, expiresAt })
+  }
   for (const listener of listeners) listener()
 }
 
@@ -147,6 +160,14 @@ export function requestAvatarLink(avatarUrl) {
   if (known && known.expiresAt > Date.now()) return
   waiting.add(avatarUrl)
   if (!flushTimer) flushTimer = window.setTimeout(flush, 0)
+}
+
+// The picture did not load (e.g. the link expired while the page stayed
+// open): forget the link and ask for a new one.
+export function renewAvatarLink(avatarUrl) {
+  if (!avatarUrl) return
+  links.delete(avatarUrl)
+  requestAvatarLink(avatarUrl)
 }
 
 export function avatarLink(avatarUrl) {

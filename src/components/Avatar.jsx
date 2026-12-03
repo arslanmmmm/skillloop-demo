@@ -1,6 +1,15 @@
-import { useEffect, useState, useSyncExternalStore } from 'react'
-import { avatarLink, requestAvatarLink, subscribeAvatarLinks } from '../lib/avatars.js'
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
+import {
+  avatarLink,
+  renewAvatarLink,
+  requestAvatarLink,
+  subscribeAvatarLinks,
+} from '../lib/avatars.js'
 import { initials } from '../lib/helpers.js'
+
+// A broken picture asks for a new link at most once a minute, so an expired
+// link recovers but a missing file does not retry in a loop.
+const RETRY_GAP_MS = 60 * 1000
 
 // Background/text pairs with at least 4.5:1 contrast for the initials.
 const COLORS = [
@@ -29,16 +38,25 @@ export default function Avatar({ person, name, size = '' }) {
   const avatarUrl = person?.avatarUrl ?? null
   const src = useSyncExternalStore(subscribeAvatarLinks, () => avatarLink(avatarUrl))
   const [failedSrc, setFailedSrc] = useState(null)
+  const lastRetry = useRef(0)
 
   useEffect(() => {
     requestAvatarLink(avatarUrl)
   }, [avatarUrl])
 
+  // Links expire after an hour: show initials and get a fresh link.
+  function handleError() {
+    setFailedSrc(src)
+    if (Date.now() - lastRetry.current < RETRY_GAP_MS) return
+    lastRetry.current = Date.now()
+    renewAvatarLink(avatarUrl)
+  }
+
   const className = size ? `avatar ${size}` : 'avatar'
   if (src && src !== failedSrc) {
     return (
       <span className={`${className} has-photo`} aria-hidden="true">
-        <img src={src} alt="" loading="lazy" decoding="async" onError={() => setFailedSrc(src)} />
+        <img src={src} alt="" loading="lazy" decoding="async" onError={handleError} />
       </span>
     )
   }
