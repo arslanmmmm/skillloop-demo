@@ -34,3 +34,4 @@ Severity: High = wrong data or security, Medium = error or broken flow a student
 | 27 | A new help request could appear twice (Realtime event and insert reply both added it) | Pilot test, 22 Nov (code trace) | Low | Fixed |
 | 28 | Sign-up with email confirmation on showed a developer message ("Turn it off in Supabase Auth settings"); "Email not confirmed" and "Invalid login credentials" were shown raw | Pilot test, 22 Nov (code trace) | Medium | Fixed (plain messages for students) |
 | 29 | Profile load error showed a developer hint (run schema.sql) to students | Pilot test, 22 Nov (code trace) | Low | Fixed (hint only in development) |
+| 30 | Subject filter was a dropdown inside the page that students did not notice (2 of 5 testers); tapping the Feed tab also reset it | Pilot test, 22 Nov | High | Fixed (sticky row of subject chips under the header, scrolls sideways on phones; last choice remembered) |

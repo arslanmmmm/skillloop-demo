@@ -6,6 +6,19 @@ import CompleteProfile from './CompleteProfile.jsx'
 import TeacherPending from './TeacherPending.jsx'
 import ProfileMenu from './ProfileMenu.jsx'
 
+// Keeps --header-h equal to the header's height, so bars that stick under it
+// (the feed's subject chips) sit right below it, also when tabs wrap on phones.
+// React 19 calls the returned function when the header unmounts.
+function trackHeaderHeight(node) {
+  if (!node) return undefined
+  const root = document.documentElement
+  const update = () => root.style.setProperty('--header-h', `${node.offsetHeight}px`)
+  update()
+  const observer = new ResizeObserver(update)
+  observer.observe(node)
+  return () => observer.disconnect()
+}
+
 const NAV = [
   { to: '/feed', label: 'Feed' },
   { to: '/profile', label: 'Profile' },
@@ -84,7 +97,7 @@ export default function AppLayout() {
 
   return (
     <div className={onChat ? 'shell on-chat' : 'shell'}>
-      <header className="shell-header">
+      <header className="shell-header" ref={trackHeaderHeight}>
         <div className="shell-inner">
           <div className="brand">
             <p className="eyebrow">SkillLoop</p>

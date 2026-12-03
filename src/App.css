@@ -1663,8 +1663,71 @@ h2 {
 }
 
 /* Step 6: feed filter and paged lists */
-.feed-filter {
-  margin-bottom: 16px;
+/* Subject chips: stick under the header (--header-h is set by AppLayout) and
+   reach the page edges, so posts never show through beside them. */
+.chip-bar {
+  position: sticky;
+  top: var(--header-h, 0px);
+  z-index: 10;
+  margin: 0 -28px 12px;
+  padding: 10px 28px;
+  background: #f6f7fa;
+  border-bottom: 1px solid var(--line);
+}
+
+.chip-row {
+  display: flex;
+  gap: 8px;
+  overflow-x: auto;
+  scrollbar-width: none;
+  -webkit-overflow-scrolling: touch;
+}
+
+.chip-row::-webkit-scrollbar {
+  display: none;
+}
+
+.chip {
+  flex: 0 0 auto;
+  min-height: 44px;
+  padding: 0 16px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--ink);
+  font-size: 15px;
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.chip:hover {
+  border-color: var(--accent);
+}
+
+.chip:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.chip.on {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #fff;
+  font-weight: 600;
+}
+
+@media (max-width: 640px) {
+  .chip-bar {
+    margin: 0 -16px 12px;
+    padding: 8px 16px;
+  }
+}
+
+@media (forced-colors: active) {
+  .chip.on {
+    border: 3px solid Highlight;
+  }
 }
 
 .load-more {
