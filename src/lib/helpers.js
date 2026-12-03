@@ -167,6 +167,27 @@ export function feedbackStats(feedback, explanationId) {
   }
 }
 
+// One pass over all votes and comments, so each card only looks itself up
+// (instead of every card scanning every vote on each update).
+export function buildPostStats(votes, feedback) {
+  const helpful = new Map()
+  for (const vote of votes) helpful.set(vote.explanationId, (helpful.get(vote.explanationId) ?? 0) + 1)
+  const ratings = new Map()
+  for (const item of feedback) {
+    if (item.parentId) continue
+    const entry = ratings.get(item.explanationId) ?? { count: 0, sum: 0 }
+    ratings.set(item.explanationId, { count: entry.count + 1, sum: entry.sum + (item.clarityRating || 0) })
+  }
+  return {
+    helpful: (id) => helpful.get(id) ?? 0,
+    clarity: (id) => {
+      const entry = ratings.get(id)
+      if (!entry) return { count: 0, average: null }
+      return { count: entry.count, average: Math.round((entry.sum / entry.count) * 10) / 10 }
+    },
+  }
+}
+
 export function voteCount(votes, explanationId) {
   return votes.filter((item) => item.explanationId === explanationId).length
 }

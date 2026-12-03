@@ -37,7 +37,7 @@ function navFor(profile) {
 export default function AppLayout() {
   const { profile, profileLoading, profileError, completeProfile, refreshProfile } =
     useAuth()
-  const { toast, error, loadAll, helpRequests } = useAppData()
+  const { error, loadAll, helpRequests } = useAppData()
   // A chat belongs to the Help tab, and gets a phone layout without pinned bars.
   const onChat = useLocation().pathname.startsWith('/chat/')
   const pendingHelp =
@@ -146,11 +146,6 @@ export default function AppLayout() {
           <Outlet />
         </Suspense>
       </main>
-      {toast && (
-        <div className="toast" role="status">
-          {toast}
-        </div>
-      )}
     </div>
   )
 }

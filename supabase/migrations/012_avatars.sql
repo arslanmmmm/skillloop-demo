@@ -36,7 +36,7 @@ returns boolean
 language sql
 stable
 security definer
-set search_path = public
+set search_path = ''
 as $$
   with target as (
     -- CASE keeps a non-uuid folder name from raising an error.
@@ -106,7 +106,7 @@ create or replace function public.remove_avatar(target uuid)
 returns void
 language plpgsql
 security definer
-set search_path = public
+set search_path = ''
 as $$
 begin
   if not public.can_moderate_avatar(target::text) then

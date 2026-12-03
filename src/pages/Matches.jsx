@@ -27,7 +27,6 @@ export default function MatchesPage() {
     error,
     sendHelpRequest,
     respondToHelpRequest,
-    showToast,
     helpRatings,
     ratingSummary,
     blockedIds,
@@ -48,6 +47,8 @@ export default function MatchesPage() {
   // the same instant; the state disables both buttons until the save finishes.
   const responding = useRef(null)
   const [respondingId, setRespondingId] = useState(null)
+  // { id, message } of the last Accept/Decline that failed.
+  const [respondError, setRespondError] = useState(null)
 
   // Students I blocked are left out: the database would refuse the request anyway.
   const helpers = useMemo(
@@ -104,9 +105,12 @@ export default function MatchesPage() {
 
   useEffect(() => {
     if (!focusPast.current || tab !== 'requests') return
+    // One try only, so a later tab change never jumps unexpectedly. A finished
+    // chat not rated yet sits under "Rate your helper", so without a past list
+    // the page simply stays at the top of Requests.
+    focusPast.current = false
     const toggle = document.getElementById('past-chats')
     if (!toggle) return
-    focusPast.current = false
     toggle.scrollIntoView({ block: 'start' })
     toggle.focus({ preventScroll: true })
   }, [tab, showPast])
@@ -128,10 +132,12 @@ export default function MatchesPage() {
     if (responding.current) return
     responding.current = requestId
     setRespondingId(requestId)
+    setRespondError(null)
     try {
       await respondToHelpRequest(requestId, status)
     } catch (err) {
-      showToast(friendlyError(err))
+      // Shown on that request's card: a toast is easy to miss (bug #25).
+      setRespondError({ id: requestId, message: friendlyError(err) })
     } finally {
       responding.current = null
       setRespondingId(null)
@@ -153,6 +159,7 @@ export default function MatchesPage() {
         topic={requestTopic(item)}
         canRate={canRate(item)}
         responding={respondingId === item.id}
+        error={respondError?.id === item.id ? respondError.message : ''}
         onRespond={respond}
       />
     )
@@ -349,7 +356,7 @@ function RequestGroup({ title, items, render }) {
 }
 
 // One request, from either side: requests sent to me have Accept / Decline.
-function RequestCard({ item, meId, other, topic, canRate, responding, onRespond }) {
+function RequestCard({ item, meId, other, topic, canRate, responding, error, onRespond }) {
   const toMe = item.helperId === meId
   return (
     <article className="card request-card">
@@ -384,6 +391,11 @@ function RequestCard({ item, meId, other, topic, canRate, responding, onRespond 
             Decline
           </button>
         </div>
+      )}
+      {error && (
+        <p className="form-error" role="alert">
+          {error}
+        </p>
       )}
     </article>
   )

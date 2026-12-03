@@ -10,6 +10,7 @@ export default function AvatarEditor() {
   const { profile, refreshProfile } = useAuth()
   const { setUserAvatar, showToast } = useAppData()
   const inputRef = useRef(null)
+  const addButtonRef = useRef(null)
   const [busy, setBusy] = useState(false)
   const [formError, setFormError] = useState('')
 
@@ -22,8 +23,10 @@ export default function AvatarEditor() {
       setUserAvatar(profile.id, avatarUrl)
       await refreshProfile()
       showToast(doneText)
+      return true
     } catch (err) {
       setFormError(friendlyError(err))
+      return false
     } finally {
       setBusy(false)
     }
@@ -37,11 +40,13 @@ export default function AvatarEditor() {
     run(() => uploadMyAvatar(profile.id, file), 'Your picture is saved.')
   }
 
-  function handleRemove() {
-    run(async () => {
+  async function handleRemove() {
+    const removed = await run(async () => {
       await removeMyAvatar(profile.id)
       return null
     }, 'Your picture is removed.')
+    // The Remove button is gone now; keep keyboard/VoiceOver focus nearby.
+    if (removed) addButtonRef.current?.focus()
   }
 
   return (
@@ -59,6 +64,7 @@ export default function AvatarEditor() {
           disabled={busy}
         />
         <button
+          ref={addButtonRef}
           type="button"
           className="text-btn"
           onClick={() => inputRef.current?.click()}
@@ -66,8 +72,9 @@ export default function AvatarEditor() {
         >
           {busy ? 'Saving…' : profile.avatarUrl ? 'Change photo' : 'Add photo'}
         </button>
-        {profile.avatarUrl && !busy && (
-          <button type="button" className="text-btn" onClick={handleRemove}>
+        {/* Stays while saving (disabled) so focus is not lost mid-action. */}
+        {profile.avatarUrl && (
+          <button type="button" className="text-btn" onClick={handleRemove} disabled={busy}>
             Remove
           </button>
         )}

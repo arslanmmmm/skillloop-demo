@@ -95,12 +95,14 @@ export async function uploadMyAvatar(userId, file) {
   return avatarUrl
 }
 
-// Back to initials: clear the profile first, then delete the file.
+// Back to initials: delete the file first, then clear the profile. If the
+// delete fails nothing has changed, so the student sees the error and the
+// Remove button still works (it is never "removed" while the file is kept).
 export async function removeMyAvatar(userId) {
+  const { error: removeError } = await supabase.storage.from(BUCKET).remove(allPaths(userId))
+  if (removeError) throw removeError
   const { error } = await supabase.from('profiles').update({ avatar_url: null }).eq('id', userId)
   if (error) throw error
-  const { error: removeError } = await supabase.storage.from(BUCKET).remove(allPaths(userId))
-  if (removeError) console.error('[SkillLoop] avatar file delete', removeError)
 }
 
 // Teachers (students' pictures) and admins (anyone's). The database refuses
@@ -142,6 +144,9 @@ async function flush() {
   } catch (err) {
     console.error('[SkillLoop] avatar links', err)
   }
+  for (const item of data ?? []) {
+    if (item.error) console.error('[SkillLoop] avatar link', item.path, item.error)
+  }
   const byPath = new Map((data ?? []).map((item) => [item.path, item.error ? null : item.signedUrl]))
   const now = Date.now()
   for (const key of keys) {
@@ -163,12 +168,15 @@ export function requestAvatarLink(avatarUrl) {
 }
 
 // The picture did not load (e.g. the link expired while the page stayed
-// open): forget the link and ask for a new one.
-export function renewAvatarLink(avatarUrl) {
-  if (!avatarUrl) return
+// open): forget that link and ask for a new one. If another avatar already
+// got a newer link, keep it (no flicker back to initials).
+export function renewAvatarLink(avatarUrl, failedLink) {
+  if (!avatarUrl || links.get(avatarUrl)?.url !== failedLink) return
   links.delete(avatarUrl)
   requestAvatarLink(avatarUrl)
 }
+
+export const AVATAR_RETRY_MS = FAILED_RETRY_MS + 1000
 
 export function avatarLink(avatarUrl) {
   return avatarUrl ? (links.get(avatarUrl)?.url ?? null) : null

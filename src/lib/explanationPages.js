@@ -88,7 +88,9 @@ export async function fetchExplanationPage(filters, before) {
   if (filters.status && filters.status !== ALL) query = query.eq('review_status', filters.status)
   if (filters.authorId) query = query.eq('author_id', filters.authorId)
   if (before) {
-    query = query.or(
+    // The plain upper bound lets Postgres start the index scan at the cursor
+    // instead of filtering from the newest post on deep pages.
+    query = query.lte('created_at', before.createdAt).or(
       `created_at.lt."${before.createdAt}",and(created_at.eq."${before.createdAt}",id.lt.${before.id})`,
     )
   }
@@ -122,8 +124,9 @@ export function prefetchFirstPage(filters) {
   // StrictMode runs the effect twice: reuse a fresh request for the same list.
   if (prefetched?.key === key && Date.now() - prefetched.startedAt < PREFETCH_MAX_AGE_MS) return
   const promise = fetchExplanationPage(filters, null)
-  // Errors are handled by whoever takes it; avoid an unhandled rejection.
-  promise.catch(() => {})
+  // Whoever takes it handles the error (and retries); log it here so a
+  // persistent failure is still visible.
+  promise.catch((err) => console.error('[SkillLoop] early feed request', err))
   prefetched = { key, promise, startedAt: Date.now() }
 }
 

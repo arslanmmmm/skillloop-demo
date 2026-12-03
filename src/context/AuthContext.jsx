@@ -23,25 +23,35 @@ export function AuthProvider({ children }) {
   const [profileLoading, setProfileLoading] = useState(false)
   const [profileError, setProfileError] = useState('')
 
+  // Only the newest profile request may change state: a slow answer for an
+  // account that already signed out must not bring its profile back.
+  const latestProfileRequest = useRef(0)
+
   const loadProfile = useCallback(async (userId) => {
+    latestProfileRequest.current += 1
+    const requestNo = latestProfileRequest.current
+    const isLatest = () => requestNo === latestProfileRequest.current
     if (!userId) {
       setProfile(null)
       setProfileError('')
+      setProfileLoading(false)
       return null
     }
     setProfileLoading(true)
     setProfileError('')
     try {
       const mapped = await fetchProfile(userId)
-      setProfile(mapped)
+      if (isLatest()) setProfile(mapped)
       return mapped
     } catch (err) {
-      console.error(err)
+      if (!isLatest()) return null
       setProfileError(friendlyError(err))
-      setProfile(null)
+      // A failed refresh keeps the profile on screen (e.g. after a photo was
+      // saved); only a different account starts from nothing.
+      setProfile((current) => (current?.id === userId ? current : null))
       return null
     } finally {
-      setProfileLoading(false)
+      if (isLatest()) setProfileLoading(false)
     }
   }, [])
 

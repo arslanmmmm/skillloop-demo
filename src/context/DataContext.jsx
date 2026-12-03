@@ -3,6 +3,7 @@ import { supabase } from '../lib/supabaseClient.js'
 import { fetchCoreData } from '../lib/coreData.js'
 import { moderateRemoveAvatar } from '../lib/avatars.js'
 import {
+  buildPostStats,
   buildRatingSummary,
   buildReputationMap,
   friendlyError,
@@ -26,6 +27,8 @@ import {
 } from '../lib/explanationPages.js'
 import { feedSubject } from '../lib/feedSubject.js'
 import { useAuth } from '../hooks/useAuth.js'
+import { useShowToast } from '../hooks/useShowToast.js'
+import { onTabShown, subscribeWithResync } from '../lib/realtime.js'
 import { DataContext } from './contexts.js'
 
 export function DataProvider({ children }) {
@@ -49,16 +52,10 @@ export function DataProvider({ children }) {
   const [blocks, setBlocks] = useState([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
-  const [toast, setToast] = useState('')
-  const toastTimer = useRef(null)
   // Explanations with a vote still being saved; extra clicks are ignored until it finishes.
   const votesInFlight = useRef(new Set())
 
-  const showToast = useCallback((message) => {
-    setToast(message)
-    if (toastTimer.current) window.clearTimeout(toastTimer.current)
-    toastTimer.current = window.setTimeout(() => setToast(''), 2800)
-  }, [])
+  const showToast = useShowToast()
 
   const applyCoreData = useCallback((data) => {
     setUsers(data.users)
@@ -124,7 +121,7 @@ export function DataProvider({ children }) {
         const early = takePrefetched(filters, before)
         // If the early request failed (e.g. a network blip), try once normally.
         const result = early
-          ? await early.catch(() => fetchExplanationPage(filters, before))
+          ? await early.catch(() => fetchExplanationPage(filters, before)) // logged where it started
           : await fetchExplanationPage(filters, before)
         mergeExplanationData(result)
         setExplanationPages((pages) => ({
@@ -163,6 +160,42 @@ export function DataProvider({ children }) {
   // up without a reload. Realtime applies the same RLS, so each student only
   // receives requests they are part of.
   const meId = profile?.id
+
+  // Reloads my help requests (after a dropped live connection or a long sleep).
+  const resyncHelpRequests = useCallback(async () => {
+    const { data, error: loadError } = await supabase
+      .from('help_requests')
+      .select('*')
+      .order('created_at', { ascending: false })
+    if (loadError) {
+      console.error('[SkillLoop] reload help requests', loadError)
+      return
+    }
+    setHelpRequests((data ?? []).map(mapHelpRequest))
+  }, [])
+
+  // Reloads ratings and everyone's averages. Never throws: the averages are
+  // extra information, so a failure is logged, not shown.
+  const resyncRatings = useCallback(async () => {
+    const [ratingsRes, summaryRes] = await Promise.all([
+      supabase.from('help_ratings').select('*'),
+      supabase.from('helper_rating_summary').select('*'),
+    ])
+    if (ratingsRes.error || summaryRes.error) {
+      console.error('[SkillLoop] reload ratings', ratingsRes.error || summaryRes.error)
+    }
+    if (ratingsRes.data) setHelpRatings(ratingsRes.data.map(mapHelpRating))
+    if (summaryRes.data) setRatingSummary(buildRatingSummary(summaryRes.data))
+  }, [])
+
+  useEffect(() => {
+    if (!meId) return undefined
+    return onTabShown(() => {
+      resyncHelpRequests()
+      resyncRatings()
+    })
+  }, [meId, resyncHelpRequests, resyncRatings])
+
   useEffect(() => {
     if (!meId) return undefined
     const channel = supabase
@@ -180,11 +213,11 @@ export function DataProvider({ children }) {
           )
         },
       )
-      .subscribe()
+    subscribeWithResync(channel, 'help requests', { resync: resyncHelpRequests })
     return () => {
       supabase.removeChannel(channel)
     }
-  }, [meId])
+  }, [meId, resyncHelpRequests])
 
   // Live ratings: when someone rates my help, show it and refresh the averages.
   useEffect(() => {
@@ -200,15 +233,18 @@ export function DataProvider({ children }) {
           setHelpRatings((list) =>
             list.some((item) => item.requestId === mapped.requestId) ? list : [...list, mapped],
           )
-          const { data } = await supabase.from('helper_rating_summary').select('*')
+          const { data, error: summaryError } = await supabase
+            .from('helper_rating_summary')
+            .select('*')
+          if (summaryError) console.error('[SkillLoop] rating averages', summaryError)
           if (data) setRatingSummary(buildRatingSummary(data))
         },
       )
-      .subscribe()
+    subscribeWithResync(channel, 'help ratings', { resync: resyncRatings })
     return () => {
       supabase.removeChannel(channel)
     }
-  }, [meId])
+  }, [meId, resyncRatings])
 
   const refreshReputation = useCallback(async () => {
     const { data, error: repError } = await supabase
@@ -533,7 +569,11 @@ export function DataProvider({ children }) {
       const mapped = mapHelpRating(data)
       setHelpRatings((list) => [...list, mapped])
       // Refresh averages so the helper's profile and cards update straight away.
-      const { data: summary } = await supabase.from('helper_rating_summary').select('*')
+      // The rating is saved; a failed refresh of the averages is only logged.
+      const { data: summary, error: summaryError } = await supabase
+        .from('helper_rating_summary')
+        .select('*')
+      if (summaryError) console.error('[SkillLoop] rating averages', summaryError)
       if (summary) setRatingSummary(buildRatingSummary(summary))
       showToast('Thanks! Your rating was saved.')
       return mapped
@@ -557,6 +597,8 @@ export function DataProvider({ children }) {
     [setUserAvatar, showToast],
   )
 
+  const postStats = useMemo(() => buildPostStats(votes, feedback), [votes, feedback])
+
   const blockedIds = useMemo(() => new Set(blocks.map((item) => item.blockedId)), [blocks])
 
   const userById = useMemo(
@@ -574,7 +616,6 @@ export function DataProvider({ children }) {
       helpRequests,
       loading,
       error,
-      toast,
       userById,
       reputationByUser,
       showToast,
@@ -602,6 +643,7 @@ export function DataProvider({ children }) {
       loadExplanationsByIds,
       setUserAvatar,
       removeAvatarAsModerator,
+      postStats,
       reputation: (userId, subject) =>
         getReputation(reputationByUser, userId, subject),
     }),
@@ -614,7 +656,6 @@ export function DataProvider({ children }) {
       helpRequests,
       loading,
       error,
-      toast,
       userById,
       reputationByUser,
       showToast,
@@ -642,6 +683,7 @@ export function DataProvider({ children }) {
       loadExplanationsByIds,
       setUserAvatar,
       removeAvatarAsModerator,
+      postStats,
     ],
   )
 

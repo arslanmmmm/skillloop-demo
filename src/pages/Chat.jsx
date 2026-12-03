@@ -4,6 +4,7 @@ import { useAuth } from '../hooks/useAuth.js'
 import { useAppData } from '../hooks/useAppData.js'
 import { supabase } from '../lib/supabaseClient.js'
 import { formatTimeAgo, friendlyError, mapMessage, roleLabel } from '../lib/helpers.js'
+import { onTabShown, subscribeWithResync } from '../lib/realtime.js'
 import BlockConfirm from '../components/BlockConfirm.jsx'
 import ReportForm from '../components/ReportForm.jsx'
 import Avatar from '../components/Avatar.jsx'
@@ -212,21 +213,23 @@ export default function ChatPage() {
 
 // Either student can close the chat once the question is answered.
 function ResolveControl({ request }) {
-  const { respondToHelpRequest, showToast } = useAppData()
+  const { respondToHelpRequest } = useAppData()
   const [asking, setAsking] = useState(false)
   const [busy, setBusy] = useState(false)
+  // Shown inside the bar: a toast is easy to miss (bug #25).
+  const [resolveError, setResolveError] = useState('')
   const saving = useRef(false)
 
   async function resolve() {
     if (saving.current) return
     saving.current = true
     setBusy(true)
+    setResolveError('')
     try {
       await respondToHelpRequest(request.id, 'resolved')
     } catch (err) {
-      showToast(friendlyError(err))
+      setResolveError(friendlyError(err))
       setBusy(false)
-      setAsking(false)
     } finally {
       saving.current = false
     }
@@ -246,7 +249,16 @@ function ResolveControl({ request }) {
   return (
     <div className="resolve-bar confirm" role="alert">
       <span>Mark as resolved? The chat will become read-only for both of you.</span>
-      <button type="button" className="text-btn cancel" onClick={() => setAsking(false)} disabled={busy}>
+      {resolveError && <p className="form-error resolve-error">{resolveError}</p>}
+      <button
+        type="button"
+        className="text-btn cancel"
+        onClick={() => {
+          setAsking(false)
+          setResolveError('')
+        }}
+        disabled={busy}
+      >
         Cancel
       </button>
       <button type="button" className="primary" onClick={resolve} disabled={busy}>
@@ -285,7 +297,8 @@ function ResolvedPanel({ request, isHelper, otherName, resolvedByName, rating })
 }
 
 function RateHelpForm({ request, helperName }) {
-  const { addHelpRating, showToast } = useAppData()
+  const { addHelpRating } = useAppData()
+  const [formError, setFormError] = useState('')
   // No default: a pre-selected rating nudges students toward that score.
   const [rating, setRating] = useState(null)
   const [hover, setHover] = useState(null)
@@ -299,6 +312,7 @@ function RateHelpForm({ request, helperName }) {
     if (!rating || saving.current) return
     saving.current = true
     setBusy(true)
+    setFormError('')
     try {
       await addHelpRating({
         requestId: request.id,
@@ -307,7 +321,7 @@ function RateHelpForm({ request, helperName }) {
         comment: comment.trim() || null,
       })
     } catch (err) {
-      showToast(friendlyError(err))
+      setFormError(friendlyError(err))
       setBusy(false)
     } finally {
       saving.current = false
@@ -354,6 +368,11 @@ function RateHelpForm({ request, helperName }) {
           placeholder="What helped most?"
         />
       </label>
+      {formError && (
+        <p className="form-error" role="alert">
+          {formError}
+        </p>
+      )}
       <button type="submit" className="primary" disabled={busy || !rating}>
         {busy ? 'Saving…' : rating ? 'Send rating' : 'Pick a rating'}
       </button>
@@ -396,6 +415,12 @@ function ChatThread({
   const [loadError, setLoadError] = useState('')
   const [draft, setDraft] = useState('')
   const [sendError, setSendError] = useState('')
+  // Bumped by "Try again" to reload the messages.
+  const [loadAttempt, setLoadAttempt] = useState(0)
+  // False while the live connection is down (it reconnects by itself).
+  const [live, setLive] = useState(true)
+  // Only the first scroll uses it; rating afterwards must not move the chat.
+  const startAtTopOnOpen = useRef(startAtTop)
   // Mirrors `draft` so two taps in the same instant cannot send the same text twice.
   const draftRef = useRef('')
   const inputRef = useRef(null)
@@ -423,17 +448,26 @@ function ChatThread({
 
   useEffect(() => {
     let alive = true
-    supabase
-      .from('messages')
-      .select('*')
-      .eq('request_id', request.id)
-      .order('created_at', { ascending: true })
-      .then(({ data, error }) => {
+    // Also runs after a reconnect or when the student comes back to the app,
+    // so messages sent while the phone slept are not missed.
+    async function load() {
+      try {
+        const { data, error } = await supabase
+          .from('messages')
+          .select('*')
+          .eq('request_id', request.id)
+          .order('created_at', { ascending: true })
+        if (error) throw error
         if (!alive) return
-        if (error) setLoadError(friendlyError(error))
-        else addMessages((data ?? []).map(mapMessage))
-        setLoaded(true)
-      })
+        setLoadError('')
+        addMessages((data ?? []).map(mapMessage))
+      } catch (err) {
+        if (alive) setLoadError(friendlyError(err))
+      } finally {
+        if (alive) setLoaded(true)
+      }
+    }
+    load()
 
     // New messages from the other student arrive live; RLS still applies.
     const channel = supabase
@@ -446,15 +480,28 @@ function ChatThread({
           table: 'messages',
           filter: `request_id=eq.${request.id}`,
         },
-        (payload) => addMessages([mapMessage(payload.new)]),
+        (payload) => {
+          if (payload.new?.id) addMessages([mapMessage(payload.new)])
+        },
       )
-      .subscribe()
+    subscribeWithResync(channel, 'chat', {
+      resync: load,
+      onLiveChange: (isLive) => alive && setLive(isLive),
+    })
+    const stopWatchingTab = onTabShown(load)
 
     return () => {
       alive = false
+      stopWatchingTab()
       supabase.removeChannel(channel)
     }
-  }, [request.id])
+  }, [request.id, loadAttempt])
+
+  function retryLoad() {
+    setLoaded(false)
+    setLoadError('')
+    setLoadAttempt((count) => count + 1)
+  }
 
   // Show the newest message: always on first load and after sending, but only
   // when the student is already near the bottom for incoming messages, so the
@@ -464,13 +511,13 @@ function ChatThread({
     const mineLast = messages.at(-1)?.senderId === meId
     if (firstScroll.current) {
       firstScroll.current = false
-      if (!startAtTop) scrollToNewest(scrollRef.current)
+      if (!startAtTopOnOpen.current) scrollToNewest(scrollRef.current)
       return
     }
     if (mineLast || distanceFromBottom(scrollRef.current) < NEAR_BOTTOM_PX) {
       scrollToNewest(scrollRef.current)
     }
-  }, [loaded, messages, meId, startAtTop])
+  }, [loaded, messages, meId])
 
   // When the keyboard opens (or closes) the chat gets shorter (or taller):
   // keep the newest messages in view if they were in view before.
@@ -566,8 +613,13 @@ function ChatThread({
       <div className="chat-log" role="log" aria-live="polite" aria-relevant="additions" aria-label="Messages">
         {!loaded ? (
           <p className="muted">Loading messages…</p>
-        ) : loadError ? (
-          <p className="form-error">{loadError}</p>
+        ) : loadError && messages.length === 0 ? (
+          <div className="chat-load-error" role="alert">
+            <p className="form-error">Could not load the messages. {loadError}</p>
+            <button type="button" className="react" onClick={retryLoad}>
+              Try again
+            </button>
+          </div>
         ) : messages.length === 0 ? (
           <p className="muted chat-empty">
             {readOnly
@@ -618,7 +670,10 @@ function ChatThread({
             rows={2}
             maxLength={MESSAGE_MAX}
             value={draft}
-            onChange={(event) => changeDraft(event.target.value)}
+            onChange={(event) => {
+              changeDraft(event.target.value)
+              if (sendError) setSendError('')
+            }}
             onKeyDown={onKeyDown}
             placeholder="Write a message…"
             aria-label="Message"
@@ -635,6 +690,11 @@ function ChatThread({
           >
             Send
           </button>
+          {!live && !sendError && (
+            <p className="muted chat-note" role="status">
+              Reconnecting… new messages will appear when the connection is back.
+            </p>
+          )}
           {(sendError || draft.length > MESSAGE_MAX - 100) && (
             <p className={sendError ? 'form-error chat-note' : 'muted chat-note'}>
               {sendError || `${draft.length}/${MESSAGE_MAX}`}

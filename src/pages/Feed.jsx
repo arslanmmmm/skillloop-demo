@@ -23,6 +23,9 @@ export default function FeedPage() {
   }, [subject])
 
   function changeSubject(next) {
+    // Saved here too: "All" clears the address, and without this the remembered
+    // subject would come straight back (React review, 3 Dec).
+    saveFeedSubject(next)
     setParams(next === 'all' ? {} : { subject: next }, { replace: true })
   }
 

@@ -2296,3 +2296,17 @@ h2 {
     font-size: 12px;
   }
 }
+
+/* Inline errors added after the 3 Dec reviews (never only a toast). */
+.resolve-bar .resolve-error,
+.remove-photo-error {
+  flex: 1 1 100%;
+  margin: 0;
+}
+
+.chat-load-error {
+  display: grid;
+  justify-items: center;
+  gap: 8px;
+  text-align: center;
+}

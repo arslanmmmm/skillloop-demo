@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import {
+  AVATAR_RETRY_MS,
   avatarLink,
   renewAvatarLink,
   requestAvatarLink,
@@ -44,12 +45,19 @@ export default function Avatar({ person, name, size = '' }) {
     requestAvatarLink(avatarUrl)
   }, [avatarUrl])
 
+  // No link (the request failed): ask again once the failure has expired.
+  useEffect(() => {
+    if (!avatarUrl || src) return undefined
+    const timer = window.setTimeout(() => requestAvatarLink(avatarUrl), AVATAR_RETRY_MS)
+    return () => window.clearTimeout(timer)
+  }, [avatarUrl, src])
+
   // Links expire after an hour: show initials and get a fresh link.
   function handleError() {
     setFailedSrc(src)
     if (Date.now() - lastRetry.current < RETRY_GAP_MS) return
     lastRetry.current = Date.now()
-    renewAvatarLink(avatarUrl)
+    renewAvatarLink(avatarUrl, src)
   }
 
   const className = size ? `avatar ${size}` : 'avatar'
