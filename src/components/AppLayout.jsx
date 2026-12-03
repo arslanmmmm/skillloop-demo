@@ -6,6 +6,19 @@ import CompleteProfile from './CompleteProfile.jsx'
 import TeacherPending from './TeacherPending.jsx'
 import ProfileMenu from './ProfileMenu.jsx'
 
+// Keeps --header-h equal to the header's height, so bars that stick under it
+// (the feed's subject chips) sit right below it, also when tabs wrap on phones.
+// React 19 calls the returned function when the header unmounts.
+function trackHeaderHeight(node) {
+  if (!node) return undefined
+  const root = document.documentElement
+  const update = () => root.style.setProperty('--header-h', `${node.offsetHeight}px`)
+  update()
+  const observer = new ResizeObserver(update)
+  observer.observe(node)
+  return () => observer.disconnect()
+}
+
 const NAV = [
   { to: '/feed', label: 'Feed' },
   { to: '/profile', label: 'Profile' },
@@ -24,7 +37,7 @@ function navFor(profile) {
 export default function AppLayout() {
   const { profile, profileLoading, profileError, completeProfile, refreshProfile } =
     useAuth()
-  const { toast, error, loadAll, helpRequests } = useAppData()
+  const { error, loadAll, helpRequests } = useAppData()
   // A chat belongs to the Help tab, and gets a phone layout without pinned bars.
   const onChat = useLocation().pathname.startsWith('/chat/')
   const pendingHelp =
@@ -49,11 +62,16 @@ export default function AppLayout() {
     return (
       <div className="boot">
         <div className="card auth-card">
-          <p className="form-error">{profileError}</p>
-          <p className="hint">
-            If tables are missing, run <code>supabase/schema.sql</code> in the SQL
-            Editor, then try again.
+          <p className="form-error" role="alert">
+            We could not load your profile. {profileError}
           </p>
+          {/* Setup hint for developers only; students never see it. */}
+          {import.meta.env.DEV && (
+            <p className="hint">
+              If tables are missing, run <code>supabase/schema.sql</code> in the SQL
+              Editor, then try again.
+            </p>
+          )}
           <button type="button" className="primary" onClick={refreshProfile}>
             Try again
           </button>
@@ -79,7 +97,7 @@ export default function AppLayout() {
 
   return (
     <div className={onChat ? 'shell on-chat' : 'shell'}>
-      <header className="shell-header">
+      <header className="shell-header" ref={trackHeaderHeight}>
         <div className="shell-inner">
           <div className="brand">
             <p className="eyebrow">SkillLoop</p>
@@ -128,11 +146,6 @@ export default function AppLayout() {
           <Outlet />
         </Suspense>
       </main>
-      {toast && (
-        <div className="toast" role="status">
-          {toast}
-        </div>
-      )}
     </div>
   )
 }

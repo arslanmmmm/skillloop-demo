@@ -1,6 +1,7 @@
 import { Navigate, Outlet } from 'react-router-dom'
 import { useAuth } from '../hooks/useAuth.js'
 import { DataProvider } from '../context/DataContext.jsx'
+import { ToastProvider } from '../context/ToastContext.jsx'
 
 export default function ProtectedRoute() {
   const { session, loading } = useAuth()
@@ -18,8 +19,10 @@ export default function ProtectedRoute() {
   }
 
   return (
-    <DataProvider>
-      <Outlet />
-    </DataProvider>
+    <ToastProvider>
+      <DataProvider>
+        <Outlet />
+      </DataProvider>
+    </ToastProvider>
   )
 }

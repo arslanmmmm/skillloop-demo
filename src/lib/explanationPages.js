@@ -58,22 +58,19 @@ export function mergeById(list, rows, compare) {
   return [...byId.values()].sort(compare)
 }
 
-// Votes and comments only for the explanations being shown.
-async function fetchExtras(ids) {
-  if (ids.length === 0) return { votes: [], feedback: [] }
-  const [votesRes, feedbackRes] = await Promise.all([
-    supabase.from('votes').select('*').in('explanation_id', ids),
-    supabase
-      .from('feedback')
-      .select('*')
-      .in('explanation_id', ids)
-      .order('created_at', { ascending: true }),
-  ])
-  const failed = votesRes.error || feedbackRes.error
-  if (failed) throw failed
+// Votes and comments come in the same request as their posts (resource
+// embedding), so a page costs one round trip instead of two. RLS still
+// applies to the embedded rows.
+const WITH_EXTRAS = '*, votes(*), feedback(*)'
+
+function splitRows(rows) {
   return {
-    votes: (votesRes.data ?? []).map(mapVote),
-    feedback: (feedbackRes.data ?? []).map(mapFeedback),
+    explanations: rows.map(mapExplanation),
+    votes: rows.flatMap((row) => row.votes ?? []).map(mapVote),
+    feedback: rows
+      .flatMap((row) => row.feedback ?? [])
+      .map(mapFeedback)
+      .sort((a, b) => a.createdAt.localeCompare(b.createdAt)),
   }
 }
 
@@ -83,7 +80,7 @@ async function fetchExtras(ids) {
 export async function fetchExplanationPage(filters, before) {
   let query = supabase
     .from('explanations')
-    .select('*')
+    .select(WITH_EXTRAS)
     .order('created_at', { ascending: false })
     .order('id', { ascending: false })
     .limit(PAGE_SIZE + 1)
@@ -91,29 +88,57 @@ export async function fetchExplanationPage(filters, before) {
   if (filters.status && filters.status !== ALL) query = query.eq('review_status', filters.status)
   if (filters.authorId) query = query.eq('author_id', filters.authorId)
   if (before) {
-    query = query.or(
+    // The plain upper bound lets Postgres start the index scan at the cursor
+    // instead of filtering from the newest post on deep pages.
+    query = query.lte('created_at', before.createdAt).or(
       `created_at.lt."${before.createdAt}",and(created_at.eq."${before.createdAt}",id.lt.${before.id})`,
     )
   }
 
   const { data, error } = await query
   if (error) throw error
-  const rows = (data ?? []).slice(0, PAGE_SIZE).map(mapExplanation)
-  const extras = await fetchExtras(rows.map((item) => item.id))
+  const page = splitRows((data ?? []).slice(0, PAGE_SIZE))
+  const last = page.explanations.at(-1)
   return {
-    explanations: rows,
-    ...extras,
+    ...page,
     hasMore: (data ?? []).length > PAGE_SIZE,
-    cursor: rows.length > 0 ? { createdAt: rows.at(-1).createdAt, id: rows.at(-1).id } : before,
+    cursor: last ? { createdAt: last.createdAt, id: last.id } : before,
   }
 }
 
 // Specific explanations, e.g. the ones teachers see in reports.
 export async function fetchExplanationsByIds(ids) {
   if (ids.length === 0) return { explanations: [], votes: [], feedback: [] }
-  const { data, error } = await supabase.from('explanations').select('*').in('id', ids)
+  const { data, error } = await supabase.from('explanations').select(WITH_EXTRAS).in('id', ids)
   if (error) throw error
-  const rows = (data ?? []).map(mapExplanation)
-  const extras = await fetchExtras(rows.map((item) => item.id))
-  return { explanations: rows, ...extras }
+  return splitRows(data ?? [])
+}
+
+// A first page started early (on app start) so the Feed does not wait for the
+// profile and page code first. Used once, and only while fresh.
+const PREFETCH_MAX_AGE_MS = 10_000
+let prefetched = null
+
+export function prefetchFirstPage(filters) {
+  const key = pageKey(filters)
+  // StrictMode runs the effect twice: reuse a fresh request for the same list.
+  if (prefetched?.key === key && Date.now() - prefetched.startedAt < PREFETCH_MAX_AGE_MS) return
+  const promise = fetchExplanationPage(filters, null)
+  // Whoever takes it handles the error (and retries); log it here so a
+  // persistent failure is still visible.
+  promise.catch((err) => console.error('[SkillLoop] early feed request', err))
+  prefetched = { key, promise, startedAt: Date.now() }
+}
+
+// The prefetched first page for these filters, or null.
+export function takePrefetched(filters, before) {
+  if (before || !prefetched || prefetched.key !== pageKey(filters)) return null
+  const { promise, startedAt } = prefetched
+  prefetched = null
+  return Date.now() - startedAt < PREFETCH_MAX_AGE_MS ? promise : null
+}
+
+// On sign-out: never hand the next account a page loaded for the previous one.
+export function clearPrefetch() {
+  prefetched = null
 }

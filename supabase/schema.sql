@@ -1730,3 +1730,330 @@ notify pgrst, 'reload schema';
 -- update public.profiles set is_admin = true where id = '<auth user uuid>';
 -- Or approve a teacher request by hand:
 -- update public.profiles set role = 'teacher' where id = '<auth user uuid>';
+
+-- ---------------------------------------------------------------------------
+-- Feed indexes (same as migrations/009_feed_indexes.sql)
+-- ---------------------------------------------------------------------------
+create index if not exists explanations_subject_recent_idx
+  on public.explanations (subject, created_at desc, id desc);
+create index if not exists explanations_review_recent_idx
+  on public.explanations (review_status, created_at desc, id desc);
+create index if not exists explanations_author_recent_idx
+  on public.explanations (author_id, created_at desc, id desc);
+create index if not exists explanations_recent_idx
+  on public.explanations (created_at desc, id desc);
+create index if not exists feedback_explanation_created_idx
+  on public.feedback (explanation_id, created_at);
+create index if not exists help_requests_requester_recent_idx
+  on public.help_requests (requester_id, created_at desc);
+
+
+-- ---------------------------------------------------------------------------
+-- Same as migrations/010_rating_summary_invoker.sql
+-- ---------------------------------------------------------------------------
+create schema if not exists private;
+revoke all on schema private from public, anon;
+grant usage on schema private to authenticated;
+
+create or replace function private.helper_rating_summary()
+returns table (helper_id uuid, average numeric, ratings integer)
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+  select
+    r.helper_id,
+    round(avg(r.rating)::numeric, 1) as average,
+    count(*)::integer as ratings
+  from public.help_ratings r
+  group by r.helper_id
+$$;
+
+revoke all on function private.helper_rating_summary() from public, anon;
+grant execute on function private.helper_rating_summary() to authenticated;
+
+-- Same name and columns as before; only signed-in users can read it.
+create or replace view public.helper_rating_summary
+with (security_invoker = true) as
+select helper_id, average, ratings
+from private.helper_rating_summary();
+
+revoke all on public.helper_rating_summary from anon, public;
+grant select on public.helper_rating_summary to authenticated;
+
+notify pgrst, 'reload schema';
+
+-- Check (should list each helper once with their average, as before):
+--   select * from public.helper_rating_summary;
+-- And confirm the option is on:
+--   select relname, reloptions from pg_class where relname = 'helper_rating_summary';
+
+
+-- ---------------------------------------------------------------------------
+-- Same as migrations/011_rls_initplan.sql
+-- ---------------------------------------------------------------------------
+do $$
+declare
+  pol record;
+  -- How Postgres prints an already wrapped call; protected from double wrapping.
+  wrapped constant text := '( SELECT auth.uid() AS uid)';
+  marker constant text := '__skillloop_uid__';
+  new_qual text;
+  new_check text;
+  stmt text;
+begin
+  for pol in
+    select schemaname, tablename, policyname, qual, with_check
+    from pg_policies
+    where schemaname = 'public'
+      and (
+        replace(coalesce(qual, ''), wrapped, '') like '%auth.uid()%'
+        or replace(coalesce(with_check, ''), wrapped, '') like '%auth.uid()%'
+      )
+  loop
+    new_qual := replace(replace(replace(pol.qual, wrapped, marker), 'auth.uid()', '(select auth.uid())'), marker, wrapped);
+    new_check := replace(replace(replace(pol.with_check, wrapped, marker), 'auth.uid()', '(select auth.uid())'), marker, wrapped);
+
+    stmt := format('alter policy %I on %I.%I', pol.policyname, pol.schemaname, pol.tablename);
+    if new_qual is not null then
+      stmt := stmt || format(' using (%s)', new_qual);
+    end if;
+    if new_check is not null then
+      stmt := stmt || format(' with check (%s)', new_check);
+    end if;
+
+    raise notice '%', stmt;
+    execute stmt;
+  end loop;
+end;
+$$;
+
+-- Check: this should return no rows.
+--   select tablename, policyname from pg_policies
+--   where schemaname = 'public'
+--     and (replace(coalesce(qual, ''), '( SELECT auth.uid() AS uid)', '') like '%auth.uid()%'
+--       or replace(coalesce(with_check, ''), '( SELECT auth.uid() AS uid)', '') like '%auth.uid()%');
+
+-- ---------------------------------------------------------------------------
+-- Profile pictures (same as migrations/012_avatars.sql; needs Supabase Storage)
+-- ---------------------------------------------------------------------------
+alter table public.profiles add column if not exists avatar_url text;
+alter table public.profiles drop constraint if exists profiles_avatar_url_check;
+alter table public.profiles
+  add constraint profiles_avatar_url_check
+  check (
+    avatar_url is null
+    or avatar_url ~ ('^' || id::text || '/avatar\.(jpg|png|webp)(\?v=[0-9]{1,15})?$')
+  );
+
+-- 2. The bucket: private, images only, 2 MB max.
+insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
+values ('avatars', 'avatars', false, 2097152, array['image/jpeg', 'image/png', 'image/webp'])
+on conflict (id) do update
+  set public = excluded.public,
+      file_size_limit = excluded.file_size_limit,
+      allowed_mime_types = excluded.allowed_mime_types;
+
+-- 3. Who may remove someone else's picture: admins anyone's, teachers only
+--    students' (not another teacher's). Runs with owner rights to read roles.
+create or replace function public.can_moderate_avatar(owner_folder text)
+returns boolean
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+  with target as (
+    -- CASE keeps a non-uuid folder name from raising an error.
+    select case
+      when owner_folder ~ '^[0-9a-fA-F-]{36}$' then owner_folder::uuid
+    end as id
+  )
+  select
+    coalesce((select p.is_admin from public.profiles p where p.id = (select auth.uid())), false)
+    or (
+      public.is_teacher()
+      and exists (
+        select 1 from public.profiles p, target t
+        where p.id = t.id and p.role <> 'teacher' and not p.is_admin
+          and p.id <> (select auth.uid())
+      )
+    )
+$$;
+
+-- An older draft took a uuid; keep only the text version.
+drop function if exists public.can_moderate_avatar(uuid);
+revoke all on function public.can_moderate_avatar(text) from public, anon;
+grant execute on function public.can_moderate_avatar(text) to authenticated;
+
+-- 4. Storage rules. File names must be exactly <my id>/avatar.<jpg|png|webp>.
+drop policy if exists "avatars read signed in" on storage.objects;
+create policy "avatars read signed in"
+  on storage.objects for select
+  to authenticated
+  using (bucket_id = 'avatars');
+
+drop policy if exists "avatars insert own" on storage.objects;
+create policy "avatars insert own"
+  on storage.objects for insert
+  to authenticated
+  with check (
+    bucket_id = 'avatars'
+    and name ~ ('^' || (select auth.uid())::text || '/avatar\.(jpg|png|webp)$')
+  );
+
+drop policy if exists "avatars update own" on storage.objects;
+create policy "avatars update own"
+  on storage.objects for update
+  to authenticated
+  using (bucket_id = 'avatars' and (storage.foldername(name))[1] = (select auth.uid())::text)
+  with check (
+    bucket_id = 'avatars'
+    and name ~ ('^' || (select auth.uid())::text || '/avatar\.(jpg|png|webp)$')
+  );
+
+drop policy if exists "avatars delete own or moderator" on storage.objects;
+create policy "avatars delete own or moderator"
+  on storage.objects for delete
+  to authenticated
+  using (
+    bucket_id = 'avatars'
+    and (
+      (storage.foldername(name))[1] = (select auth.uid())::text
+      or public.can_moderate_avatar((storage.foldername(name))[1])
+    )
+  );
+
+-- 5. Teachers/admins clear a student's picture from their profile (the app
+--    deletes the file first through Storage). Students clear their own with a
+--    normal profile update.
+create or replace function public.remove_avatar(target uuid)
+returns void
+language plpgsql
+security definer
+set search_path = ''
+as $$
+begin
+  if not public.can_moderate_avatar(target::text) then
+    raise exception 'Only teachers can remove a student''s picture' using errcode = 'P0001';
+  end if;
+  update public.profiles set avatar_url = null where id = target;
+end;
+$$;
+
+revoke all on function public.remove_avatar(uuid) from public, anon;
+grant execute on function public.remove_avatar(uuid) to authenticated;
+
+notify pgrst, 'reload schema';
+
+-- ---------------------------------------------------------------------------
+-- Same as migrations/013_policy_tuning.sql
+-- ---------------------------------------------------------------------------
+alter function public.is_teacher() set search_path = '';
+alter function public.is_admin() set search_path = '';
+
+-- 2. Same idea as 011, for the teacher/admin checks inside policies:
+--    `is_teacher()` runs once per row (each time looking up the profile);
+--    `(select public.is_teacher())` runs once per query. Same result, so who
+--    may read or write what does NOT change. Only the call text is rewritten;
+--    roles, commands and every other condition stay as they are.
+--
+--    BEFORE running, save the policies (Results → Download CSV):
+--      select tablename, policyname, cmd, roles, qual, with_check
+--      from pg_policies where schemaname = 'public' order by 1, 2;
+do $$
+declare
+  pol record;
+  fn text;
+  -- How Postgres prints an already wrapped call (protected from double wrapping).
+  wrapped text;
+  marker constant text := '__skillloop_fn__';
+  new_qual text;
+  new_check text;
+  stmt text;
+begin
+  for pol in
+    select schemaname, tablename, policyname, qual, with_check
+    from pg_policies
+    where schemaname = 'public'
+  loop
+    new_qual := pol.qual;
+    new_check := pol.with_check;
+    foreach fn in array array['is_teacher', 'is_admin'] loop
+      wrapped := format('( SELECT %s() AS %s)', fn, fn);
+      new_qual := replace(replace(replace(replace(new_qual, wrapped, marker),
+        'public.' || fn || '()', fn || '()'), fn || '()', format('(select public.%s())', fn)), marker, wrapped);
+      new_check := replace(replace(replace(replace(new_check, wrapped, marker),
+        'public.' || fn || '()', fn || '()'), fn || '()', format('(select public.%s())', fn)), marker, wrapped);
+    end loop;
+
+    continue when new_qual is not distinct from pol.qual
+      and new_check is not distinct from pol.with_check;
+
+    stmt := format('alter policy %I on %I.%I', pol.policyname, pol.schemaname, pol.tablename);
+    if new_qual is not null then
+      stmt := stmt || format(' using (%s)', new_qual);
+    end if;
+    if new_check is not null then
+      stmt := stmt || format(' with check (%s)', new_check);
+    end if;
+    raise notice '%', stmt;
+    execute stmt;
+  end loop;
+end;
+$$;
+
+-- 3. The helper's side of the Help page: requests sent to me, newest first.
+create index if not exists help_requests_helper_recent_idx
+  on public.help_requests (helper_id, created_at desc);
+
+analyze public.help_requests;
+
+-- Check (should return no rows):
+--   select tablename, policyname from pg_policies
+--   where schemaname = 'public'
+--     and (replace(replace(coalesce(qual, '') || coalesce(with_check, ''),
+--            '( SELECT is_teacher() AS is_teacher)', ''), '( SELECT is_admin() AS is_admin)', '')
+--          ~ '(is_teacher|is_admin)\(\)');
+
+-- ---------------------------------------------------------------------------
+-- Same as migrations/016_admin_only_photo_removal.sql (replaces the 012 rule)
+-- ---------------------------------------------------------------------------
+create or replace function public.can_moderate_avatar(owner_folder text)
+returns boolean
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+  select
+    owner_folder is distinct from (select auth.uid())::text
+    and coalesce(
+      (select p.is_admin from public.profiles p where p.id = (select auth.uid())),
+      false
+    )
+$$;
+
+revoke all on function public.can_moderate_avatar(text) from public, anon;
+grant execute on function public.can_moderate_avatar(text) to authenticated;
+
+create or replace function public.remove_avatar(target uuid)
+returns void
+language plpgsql
+security definer
+set search_path = ''
+as $$
+begin
+  if not public.can_moderate_avatar(target::text) then
+    raise exception 'Only admins can remove someone else''s picture' using errcode = 'P0001';
+  end if;
+  update public.profiles set avatar_url = null where id = target;
+end;
+$$;
+
+revoke all on function public.remove_avatar(uuid) from public, anon;
+grant execute on function public.remove_avatar(uuid) to authenticated;
+
+-- Check (as postgres in the SQL Editor auth.uid() is null, so this is false):
+--   select public.can_moderate_avatar('00000000-0000-0000-0000-000000000000');

@@ -84,7 +84,7 @@ export default function ExplanationForm({
         </span>
       </label>
       {children}
-      {formError && <p className="form-error">{formError}</p>}
+      {formError && <p className="form-error" role="alert">{formError}</p>}
       <button type="submit" className="primary" disabled={busy}>
         {busy ? busyLabel : submitLabel}
       </button>

@@ -4,3 +4,4 @@ import { createContext } from 'react'
 // only components (keeps React Fast Refresh working, bug #9).
 export const AuthContext = createContext(null)
 export const DataContext = createContext(null)
+export const ToastContext = createContext(null)

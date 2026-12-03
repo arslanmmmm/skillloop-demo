@@ -1,11 +1,12 @@
-import { useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { FeedSkeleton } from '../components/FeedCard.jsx'
 import ReputationBadge from '../components/ReputationBadge.jsx'
 import { SUBJECTS } from '../config/subjects.js'
 import { useAuth } from '../hooks/useAuth.js'
 import { useAppData } from '../hooks/useAppData.js'
-import { findHelpers, formatTimeAgo, friendlyError, initials, roleLabel } from '../lib/helpers.js'
+import { findHelpers, formatTimeAgo, friendlyError, roleLabel } from '../lib/helpers.js'
+import Avatar from '../components/Avatar.jsx'
 
 const STATUS_TEXT = {
   pending: 'Waiting for an answer',
@@ -26,7 +27,6 @@ export default function MatchesPage() {
     error,
     sendHelpRequest,
     respondToHelpRequest,
-    showToast,
     helpRatings,
     ratingSummary,
     blockedIds,
@@ -42,10 +42,13 @@ export default function MatchesPage() {
   // Which helper's request form is open, so only one is open at a time.
   const [openFormFor, setOpenFormFor] = useState('')
   const [showPast, setShowPast] = useState(false)
+  const focusPast = useRef(false)
   // The request being accepted or declined. The ref blocks a second click in
   // the same instant; the state disables both buttons until the save finishes.
   const responding = useRef(null)
   const [respondingId, setRespondingId] = useState(null)
+  // { id, message } of the last Accept/Decline that failed.
+  const [respondError, setRespondError] = useState(null)
 
   // Students I blocked are left out: the database would refuse the request anyway.
   const helpers = useMemo(
@@ -91,6 +94,33 @@ export default function MatchesPage() {
     setParams(next === 'requests' ? { tab: 'requests' } : {}, { replace: true })
   }
 
+  // From a helper card: switch to Requests with the past list open and in view.
+  // Focus moves to the past list once it is on screen, so screen-reader users
+  // are not left on a button that just disappeared.
+  function openPastChats() {
+    focusPast.current = true
+    setShowPast(true)
+    showTab('requests')
+  }
+
+  useEffect(() => {
+    if (!focusPast.current || tab !== 'requests') return
+    // One try only, so a later tab change never jumps unexpectedly. A finished
+    // chat not rated yet sits under "Rate your helper", so without a past list
+    // the page simply stays at the top of Requests.
+    focusPast.current = false
+    const toggle = document.getElementById('past-chats')
+    if (!toggle) return
+    toggle.scrollIntoView({ block: 'start' })
+    toggle.focus({ preventScroll: true })
+  }, [tab, showPast])
+
+  // Finished chats with this person (any subject), shown under Requests.
+  function pastChatCount(helperId) {
+    return outgoing.filter((item) => item.helperId === helperId && item.status === 'resolved')
+      .length
+  }
+
   // The latest request to that helper in this subject.
   function latestRequest(helperId) {
     return outgoing.find(
@@ -102,10 +132,12 @@ export default function MatchesPage() {
     if (responding.current) return
     responding.current = requestId
     setRespondingId(requestId)
+    setRespondError(null)
     try {
       await respondToHelpRequest(requestId, status)
     } catch (err) {
-      showToast(friendlyError(err))
+      // Shown on that request's card: a toast is easy to miss (bug #25).
+      setRespondError({ id: requestId, message: friendlyError(err) })
     } finally {
       responding.current = null
       setRespondingId(null)
@@ -127,6 +159,7 @@ export default function MatchesPage() {
         topic={requestTopic(item)}
         canRate={canRate(item)}
         responding={respondingId === item.id}
+        error={respondError?.id === item.id ? respondError.message : ''}
         onRespond={respond}
       />
     )
@@ -199,13 +232,18 @@ export default function MatchesPage() {
             <div className="stack">
               {helpers.map(({ user, isTeacher: helperIsTeacher, score, youTeach }) => {
                 const existing = latestRequest(user.id)
-                // After a resolved request you can ask again; after a decline you
-                // cannot, so nobody is pestered by someone who already said no.
-                const canAsk = !existing || existing.status === 'resolved'
+                // A finished (resolved) request is history: the card looks new
+                // again and the old chat is under Requests → Past chats. Pending
+                // and accepted requests stay on the card. After a decline the
+                // student cannot ask again, so nobody is pestered after a "no".
+                const current =
+                  existing && existing.status !== 'resolved' ? existing : null
+                const canAsk = !current
+                const pastCount = pastChatCount(user.id)
                 return (
                   <article key={user.id} className="card">
                     <div className="card-head">
-                      <span className="avatar">{initials(user.displayName)}</span>
+                      <Avatar person={user} />
                       <div>
                         <strong>
                           {user.displayName}{' '}
@@ -229,15 +267,15 @@ export default function MatchesPage() {
                         You can teach them back: {youTeach.join(', ')}
                       </p>
                     )}
-                    {existing && (
+                    {current && (
                       <div className="sent-row">
-                        <StatusPill status={existing.status} />
+                        <StatusPill status={current.status} />
                         <span className="muted">
-                          {existing.status === 'declined'
+                          {current.status === 'declined'
                             ? `${user.displayName} declined your last request.`
-                            : `Topic: ${requestTopic(existing) || '—'}`}
+                            : `Topic: ${requestTopic(current) || '—'}`}
                         </span>
-                        <ChatLink request={existing} canRate={canRate(existing)} />
+                        <ChatLink request={current} canRate={canRate(current)} />
                       </div>
                     )}
                     {canAsk &&
@@ -246,18 +284,27 @@ export default function MatchesPage() {
                           helper={user}
                           subject={subject}
                           onSend={sendHelpRequest}
-                          onError={showToast}
                           onClose={() => setOpenFormFor('')}
                         />
                       ) : (
                         <button
                           type="button"
-                          className={existing ? 'react ask-again' : 'primary'}
+                          className="primary"
                           onClick={() => setOpenFormFor(user.id)}
                         >
-                          {existing ? 'Ask again' : 'Ask for help'}
+                          Ask for help
                         </button>
                       ))}
+                    {pastCount > 0 && (
+                      <button
+                        type="button"
+                        className="text-btn past-chats-link"
+                        aria-label={`Past chats with ${user.displayName} (${pastCount}), opens Requests`}
+                        onClick={openPastChats}
+                      >
+                        Past chats with {user.displayName} ({pastCount})
+                      </button>
+                    )}
                   </article>
                 )
               })}
@@ -279,12 +326,13 @@ export default function MatchesPage() {
           {groups.past.length > 0 && (
             <>
               <button
+                id="past-chats"
                 type="button"
                 className="text-btn past-toggle"
                 aria-expanded={showPast}
                 onClick={() => setShowPast((value) => !value)}
               >
-                {showPast ? 'Hide' : 'Show'} past requests ({groups.past.length})
+                {showPast ? 'Hide' : 'Show'} past chats and requests ({groups.past.length})
               </button>
               {showPast && <div className="stack">{groups.past.map(card)}</div>}
             </>
@@ -308,12 +356,12 @@ function RequestGroup({ title, items, render }) {
 }
 
 // One request, from either side: requests sent to me have Accept / Decline.
-function RequestCard({ item, meId, other, topic, canRate, responding, onRespond }) {
+function RequestCard({ item, meId, other, topic, canRate, responding, error, onRespond }) {
   const toMe = item.helperId === meId
   return (
     <article className="card request-card">
       <div className="card-head">
-        <span className="avatar sm">{initials(other?.displayName)}</span>
+        <Avatar person={other} size="sm" />
         <div>
           <strong>{toMe ? other?.displayName || 'Student' : `To ${other?.displayName || 'Student'}`}</strong>
           <p className="meta">
@@ -343,6 +391,11 @@ function RequestCard({ item, meId, other, topic, canRate, responding, onRespond 
             Decline
           </button>
         </div>
+      )}
+      {error && (
+        <p className="form-error" role="alert">
+          {error}
+        </p>
       )}
     </article>
   )
@@ -391,18 +444,26 @@ function RequestDetails({ subject, topic, message }) {
   )
 }
 
-function RequestForm({ helper, subject, onSend, onError, onClose }) {
+// Errors are shown inside the form, next to the button: a toast at the bottom
+// of the screen is hidden behind the iPhone keyboard (pilot test, 22 Nov).
+function RequestForm({ helper, subject, onSend, onClose }) {
   const [topic, setTopic] = useState('')
   const [message, setMessage] = useState('')
   const [busy, setBusy] = useState(false)
+  const [formError, setFormError] = useState('')
   // Blocks a second submit in the same instant, before `busy` disables the button.
   const sending = useRef(false)
 
   async function submit(event) {
     event.preventDefault()
     const cleanTopic = topic.trim()
-    if (!cleanTopic || sending.current) return
+    if (sending.current) return
+    if (!cleanTopic) {
+      setFormError('Say what topic you need help with.')
+      return
+    }
     sending.current = true
+    setFormError('')
     setBusy(true)
     try {
       await onSend({
@@ -414,7 +475,7 @@ function RequestForm({ helper, subject, onSend, onError, onClose }) {
       })
       onClose()
     } catch (err) {
-      onError(friendlyError(err))
+      setFormError(friendlyError(err))
       setBusy(false)
     } finally {
       sending.current = false
@@ -447,11 +508,16 @@ function RequestForm({ helper, subject, onSend, onError, onClose }) {
           placeholder="Say what you tried and where you got stuck."
         />
       </label>
+      {formError && (
+        <p className="form-error" role="alert">
+          {formError}
+        </p>
+      )}
       <div className="form-actions">
         <button type="button" className="text-btn cancel" onClick={onClose} disabled={busy}>
           Cancel
         </button>
-        <button type="submit" className="primary" disabled={busy || !topic.trim()}>
+        <button type="submit" className="primary" disabled={busy}>
           {busy ? 'Sending…' : 'Send request'}
         </button>
       </div>

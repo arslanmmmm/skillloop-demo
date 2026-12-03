@@ -25,6 +25,8 @@ export function mapProfile(row, subjects = []) {
     requestedRole: row.requested_role ?? null,
     // Admins approve teacher sign-ups on the Admin page (set in the SQL editor only).
     isAdmin: Boolean(row.is_admin),
+    // Path of the profile picture in the avatars bucket, or null (initials).
+    avatarUrl: row.avatar_url ?? null,
     offers: mine.filter((item) => item.kind === 'offer').map((item) => item.subject),
     needs: mine.filter((item) => item.kind === 'need').map((item) => item.subject),
     createdAt: row.created_at,
@@ -165,6 +167,27 @@ export function feedbackStats(feedback, explanationId) {
   }
 }
 
+// One pass over all votes and comments, so each card only looks itself up
+// (instead of every card scanning every vote on each update).
+export function buildPostStats(votes, feedback) {
+  const helpful = new Map()
+  for (const vote of votes) helpful.set(vote.explanationId, (helpful.get(vote.explanationId) ?? 0) + 1)
+  const ratings = new Map()
+  for (const item of feedback) {
+    if (item.parentId) continue
+    const entry = ratings.get(item.explanationId) ?? { count: 0, sum: 0 }
+    ratings.set(item.explanationId, { count: entry.count + 1, sum: entry.sum + (item.clarityRating || 0) })
+  }
+  return {
+    helpful: (id) => helpful.get(id) ?? 0,
+    clarity: (id) => {
+      const entry = ratings.get(id)
+      if (!entry) return { count: 0, average: null }
+      return { count: entry.count, average: Math.round((entry.sum / entry.count) * 10) / 10 }
+    },
+  }
+}
+
 export function voteCount(votes, explanationId) {
   return votes.filter((item) => item.explanationId === explanationId).length
 }
@@ -255,10 +278,34 @@ const TEXT_LIMITS = {
   reports_details_check: { label: 'Your note', max: 500 },
 }
 
+// Thrown by the app itself when there is no signed-in profile yet.
+export const NOT_SIGNED_IN = 'Not signed in'
+
 // Turns database and network errors into short messages a student understands.
 // Our own triggers already raise plain-English messages (code P0001).
+// The real error is always logged, so a failure is never silent for us either.
 export function friendlyError(err) {
+  console.error('[SkillLoop]', err)
   const message = err?.message || ''
+  if (message === NOT_SIGNED_IN) {
+    return 'Your account is not fully set up yet. Reload the page and finish your profile, then try again.'
+  }
+  if (/email not confirmed/i.test(message)) {
+    return 'Please confirm your email first: open the link we sent you, then sign in.'
+  }
+  if (/invalid login credentials/i.test(message)) {
+    return 'Wrong email or password. Please try again.'
+  }
+  // Storage (profile pictures)
+  if (/mime type|not supported/i.test(message)) {
+    return 'Choose a JPG, PNG or WebP picture. GIFs and videos are not allowed.'
+  }
+  if (/exceeded the maximum allowed size|payload too large/i.test(message)) {
+    return 'This picture is too big. Choose one under 2 MB.'
+  }
+  if (/bucket not found/i.test(message)) {
+    return 'Profile pictures are not switched on yet. Please try again later.'
+  }
   if (/failed to fetch|networkerror|load failed|network request failed/i.test(message)) {
     return 'Could not reach the server. Check your internet connection and try again.'
   }

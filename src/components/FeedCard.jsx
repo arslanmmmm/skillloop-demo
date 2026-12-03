@@ -2,15 +2,17 @@ import { useState } from 'react'
 import { useAuth } from '../hooks/useAuth.js'
 import { useAppData } from '../hooks/useAppData.js'
 import { useVote } from '../hooks/useVote.js'
-import { feedbackStats, formatPostedAt, initials, roleLabel, voteCount } from '../lib/helpers.js'
+import { formatPostedAt, roleLabel } from '../lib/helpers.js'
 import BlockConfirm from './BlockConfirm.jsx'
 import FeedbackThread from './FeedbackThread.jsx'
+import RemovePhotoButton from './RemovePhotoButton.jsx'
 import ReportForm from './ReportForm.jsx'
 import ReputationBadge from './ReputationBadge.jsx'
+import Avatar from './Avatar.jsx'
 
 export default function FeedCard({ item, author }) {
   const { profile } = useAuth()
-  const { votes, toggleVote, reputation, feedback } = useAppData()
+  const { votes, toggleVote, reputation, postStats } = useAppData()
   const { isOwn, canVote, voted, toggle } = useVote({
     explanation: item,
     userId: profile?.id,
@@ -22,14 +24,14 @@ export default function FeedCard({ item, author }) {
   const [panel, setPanel] = useState('')
   // Teachers use the Review page instead of reporting or blocking.
   const canReport = !isOwn && profile?.role !== 'teacher'
-  const helpful = voteCount(votes, item.id)
+  const helpful = postStats.helpful(item.id)
   const score = reputation(item.authorId, item.subject)
-  const stats = feedbackStats(feedback, item.id)
+  const stats = postStats.clarity(item.id)
 
   return (
     <article className="card post">
       <div className="card-head">
-        <span className="avatar">{initials(author?.displayName || '?')}</span>
+        <Avatar person={author} />
         <div>
           <strong>
             {author?.displayName || 'Unknown'}{' '}
@@ -68,26 +70,31 @@ export default function FeedCard({ item, author }) {
             {stats.average.toFixed(1)} clarity
           </span>
         )}
-        {canReport && (
+        {/* Safety actions: small grey text on the right, same on phone and
+            desktop (iPhone test, 3 Dec). Remove photo shows for admins only. */}
+        {!isOwn && (
           <span className="safety-actions">
-            <button
-              type="button"
-              className={panel === 'report' ? 'react on' : 'react'}
-              aria-expanded={panel === 'report'}
-              onClick={() => setPanel(panel === 'report' ? '' : 'report')}
-            >
-              Report
-            </button>
-            {author?.role !== 'teacher' && (
+            {canReport && (
               <button
                 type="button"
-                className={panel === 'block' ? 'react on' : 'react'}
+                className="safety-btn"
+                aria-expanded={panel === 'report'}
+                onClick={() => setPanel(panel === 'report' ? '' : 'report')}
+              >
+                Report
+              </button>
+            )}
+            {canReport && author?.role !== 'teacher' && (
+              <button
+                type="button"
+                className="safety-btn"
                 aria-expanded={panel === 'block'}
                 onClick={() => setPanel(panel === 'block' ? '' : 'block')}
               >
                 Block
               </button>
             )}
+            <RemovePhotoButton person={author} />
           </span>
         )}
       </div>
