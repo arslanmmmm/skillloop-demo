@@ -73,12 +73,31 @@ const HELP_WORDS = ['', 'Not helpful', 'A little helpful', 'Helpful', 'Very help
 export default function ChatPage() {
   const { requestId } = useParams()
   const { profile } = useAuth()
-  const { helpRequests, userById, loading, helpRatings, blockedIds } = useAppData()
+  const { helpRequests, userById, loading, helpRatings, blockedIds, loadHelpRequest } =
+    useAppData()
   const request = helpRequests.find((item) => item.id === requestId)
   // '' | 'report' (pick a message to report) | 'block' (confirm blocking)
   const [panel, setPanel] = useState('')
+  // Old finished chats are not loaded at start (only the newest are), so one
+  // opened from a link is loaded by id. { id, state: 'missing' | 'error', message }
+  const [lookup, setLookup] = useState({ id: '', state: '', message: '' })
+  const [lookupKey, setLookupKey] = useState(0)
 
   useEffect(() => followVisualViewport(), [])
+
+  const needsLookup = !loading && !request
+  useEffect(() => {
+    if (!needsLookup) return undefined
+    let alive = true
+    loadHelpRequest(requestId).then(
+      (found) => alive && !found && setLookup({ id: requestId, state: 'missing', message: '' }),
+      (err) => alive && setLookup({ id: requestId, state: 'error', message: friendlyError(err) }),
+    )
+    return () => {
+      alive = false
+    }
+  }, [needsLookup, requestId, loadHelpRequest, lookupKey])
+  const lookupDone = lookup.id === requestId ? lookup.state : ''
 
   // Same full-screen layout as a chat (the page is locked on phones), with Back.
   if (loading || !request) {
@@ -88,10 +107,24 @@ export default function ChatPage() {
           <BackLink />
         </div>
         <div className="chat-scroll">
-          {loading ? (
-            <p className="hint">Loading chat…</p>
-          ) : (
+          {lookupDone === 'missing' ? (
             <p className="empty">This chat does not exist, or you are not part of it.</p>
+          ) : lookupDone === 'error' ? (
+            <div className="empty">
+              <p>{lookup.message}</p>
+              <button
+                type="button"
+                className="react"
+                onClick={() => {
+                  setLookup({ id: '', state: '', message: '' })
+                  setLookupKey((n) => n + 1)
+                }}
+              >
+                Try again
+              </button>
+            </div>
+          ) : (
+            <p className="hint">Loading chat…</p>
           )}
         </div>
       </section>

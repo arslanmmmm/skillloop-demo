@@ -8,6 +8,7 @@ import { useAppData } from '../hooks/useAppData.js'
 import { formatTimeAgo, friendlyError, roleLabel } from '../lib/helpers.js'
 import { fetchHelpers, HELPER_STUDENT_LIMIT } from '../lib/people.js'
 import Avatar from '../components/Avatar.jsx'
+import LoadMore from '../components/LoadMore.jsx'
 
 const STATUS_TEXT = {
   pending: 'Waiting for an answer',
@@ -29,6 +30,8 @@ export default function MatchesPage() {
     helpRatings,
     blockedIds,
     rememberPeople,
+    finishedRequests,
+    loadMoreFinishedRequests,
   } = useAppData()
 
   // The tab lives in the address (?tab=requests) so "Back to Help" from a chat
@@ -53,8 +56,9 @@ export default function MatchesPage() {
   // { subject, list, error }; a list for another subject means "loading".
   const [found, setFound] = useState({ subject: '', list: [], isCut: false, error: '' })
   const [helperReload, setHelperReload] = useState(0)
+  // Only while "Find a helper" is open; coming back to it refreshes the list.
   useEffect(() => {
-    if (isTeacher) return undefined
+    if (tab !== 'find') return undefined
     let alive = true
     fetchHelpers(subject).then(
       ({ helpers: list, isCut }) => {
@@ -67,7 +71,7 @@ export default function MatchesPage() {
     return () => {
       alive = false
     }
-  }, [isTeacher, subject, helperReload, rememberPeople])
+  }, [tab, subject, helperReload, rememberPeople])
   const helpersLoading = found.subject !== subject
   // The database already leaves out students I blocked; this also hides one
   // blocked a moment ago. The database would refuse the request anyway.
@@ -359,7 +363,7 @@ export default function MatchesPage() {
           <RequestGroup title="Open chats" items={groups.chats} render={card} />
           <RequestGroup title="Rate your helper" items={groups.rate} render={card} />
           <RequestGroup title="Waiting for an answer" items={groups.waiting} render={card} />
-          {groups.past.length > 0 && (
+          {(groups.past.length > 0 || finishedRequests.hasMore) && (
             <>
               <button
                 id="past-chats"
@@ -368,9 +372,21 @@ export default function MatchesPage() {
                 aria-expanded={showPast}
                 onClick={() => setShowPast((value) => !value)}
               >
-                {showPast ? 'Hide' : 'Show'} past chats and requests ({groups.past.length})
+                {showPast ? 'Hide' : 'Show'} past chats and requests (
+                {groups.past.length}
+                {finishedRequests.hasMore ? '+' : ''})
               </button>
-              {showPast && <div className="stack">{groups.past.map(card)}</div>}
+              {showPast && (
+                <>
+                  <div className="stack">{groups.past.map(card)}</div>
+                  <LoadMore
+                    hasMore={finishedRequests.hasMore}
+                    loadingMore={finishedRequests.loadingMore}
+                    error={finishedRequests.error}
+                    onLoadMore={loadMoreFinishedRequests}
+                  />
+                </>
+              )}
             </>
           )}
         </>
