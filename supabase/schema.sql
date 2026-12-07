@@ -2057,3 +2057,81 @@ grant execute on function public.remove_avatar(uuid) to authenticated;
 
 -- Check (as postgres in the SQL Editor auth.uid() is null, so this is false):
 --   select public.can_moderate_avatar('00000000-0000-0000-0000-000000000000');
+
+-- ---------------------------------------------------------------------------
+-- Same as migrations/018_no_asking_again_after_decline.sql (replaces the 015 function)
+-- ---------------------------------------------------------------------------
+create or replace function public.check_help_request_safety()
+returns trigger
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  me uuid := auth.uid();
+begin
+  if tg_op = 'INSERT' then
+    if me is not null and me <> new.requester_id then
+      return new;
+    end if;
+    if exists (
+      select 1 from public.profiles p where p.id = new.requester_id and p.role = 'teacher'
+    ) then
+      raise exception 'Teachers answer help requests but cannot send them' using errcode = 'P0001';
+    end if;
+    if exists (
+      select 1 from public.profiles p
+      where p.id = new.helper_id and p.role <> 'teacher' and p.requested_role = 'teacher'
+    ) then
+      raise exception 'This help request is not available' using errcode = 'P0001';
+    end if;
+    if not exists (
+      select 1 from public.user_subjects s
+      where s.user_id = new.helper_id and s.subject = new.subject and s.kind = 'offer'
+    ) then
+      raise exception 'This student does not teach that subject' using errcode = 'P0001';
+    end if;
+    -- 018: after a "no", the student cannot ask that helper again in that
+    -- subject (nobody is pestered after saying no). Before 018 only the app
+    -- checked this, and since bug #54 it only sees the newest 30 finished
+    -- requests.
+    if exists (
+      select 1 from public.help_requests r
+      where r.requester_id = new.requester_id
+        and r.helper_id = new.helper_id
+        and r.subject = new.subject
+        and r.status = 'declined'
+    ) then
+      raise exception 'This helper declined your earlier request in this subject, so you cannot ask them again.'
+        using errcode = 'P0001';
+    end if;
+  elsif not (old.status = 'pending' and new.status = 'accepted')
+    or (me is not null and me <> old.helper_id) then
+    return new;
+  end if;
+
+  if exists (
+    select 1 from public.blocks b
+    where (b.blocker_id = new.requester_id and b.blocked_id = new.helper_id)
+       or (b.blocker_id = new.helper_id and b.blocked_id = new.requester_id)
+  ) then
+    raise exception 'This help request is not available' using errcode = 'P0001';
+  end if;
+  return new;
+end;
+$$;
+
+revoke all on function public.check_help_request_safety() from public, anon, authenticated;
+
+drop trigger if exists help_requests_safety on public.help_requests;
+create trigger help_requests_safety
+  before insert or update on public.help_requests
+  for each row execute function public.check_help_request_safety();
+
+-- Finds an earlier "no" quickly (only declined rows are in this index).
+create index if not exists help_requests_declined_idx
+  on public.help_requests (requester_id, helper_id, subject)
+  where status = 'declined';
+
+-- Check: run supabase/checks/verify_safety_rules.sql again; the 018 line
+-- should show ✅.
