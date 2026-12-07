@@ -242,7 +242,7 @@ export default function MatchesPage() {
             <FeedSkeleton />
           ) : error || found.error ? (
             <div className="empty">
-              <p>Could not load helpers. {found.error}</p>
+              <p>{found.error || 'Could not load helpers.'}</p>
               {found.error && (
                 <button
                   type="button"

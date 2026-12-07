@@ -290,6 +290,10 @@ export function friendlyError(err) {
   if (/jwt|invalid claim|refresh token/i.test(message)) {
     return 'Your session has expired. Please sign out and sign in again.'
   }
+  // A database function the app needs is not installed yet (a migration not run).
+  if (err?.code === 'PGRST202' || /could not find the function/i.test(message)) {
+    return 'This part of the app is being updated. Please try again later.'
+  }
   if (err?.code === 'P0001' && message) return message
   return message || 'Something went wrong. Please try again.'
 }
