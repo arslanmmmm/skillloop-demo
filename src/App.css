@@ -136,6 +136,12 @@ h1 {
 .menu button:hover {
   background: var(--chip);
 }
+.menu-note {
+  display: block;
+  margin-top: 2px;
+  font-size: 12px;
+  color: var(--muted);
+}
 
 .avatar {
   display: grid;
