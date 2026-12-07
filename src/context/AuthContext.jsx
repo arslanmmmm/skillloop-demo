@@ -15,6 +15,8 @@ async function fetchProfile(userId) {
   return mapProfile(profileRes.data, subjectsRes.data ?? [])
 }
 
+const PROFILE_RETRY_MS = 900
+
 export function AuthProvider({ children }) {
   const [session, setSession] = useState(null)
   const [user, setUser] = useState(null)
@@ -40,7 +42,15 @@ export function AuthProvider({ children }) {
     setProfileLoading(true)
     setProfileError('')
     try {
-      const mapped = await fetchProfile(userId)
+      let mapped = await fetchProfile(userId)
+      // Right after sign-up the profile row can be a moment behind. Ask once
+      // more before deciding this is a new student, so nobody sees the
+      // welcome steps (or a scary message) by mistake (user test v2, 7 Dec).
+      if (!mapped && isLatest()) {
+        await new Promise((resolve) => window.setTimeout(resolve, PROFILE_RETRY_MS))
+        if (!isLatest()) return null
+        mapped = await fetchProfile(userId)
+      }
       if (isLatest()) setProfile(mapped)
       return mapped
     } catch (err) {

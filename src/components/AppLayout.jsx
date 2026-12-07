@@ -35,7 +35,7 @@ function navFor(profile) {
 }
 
 export default function AppLayout() {
-  const { profile, profileLoading, profileError, completeProfile, refreshProfile } =
+  const { user, profile, profileLoading, profileError, completeProfile, refreshProfile } =
     useAuth()
   const { error, loadAll, helpRequests } = useAppData()
   // A chat belongs to the Help tab, and gets a phone layout without pinned bars.
@@ -92,7 +92,13 @@ export default function AppLayout() {
       (!profile.grade || !profile.offers?.length || !profile.needs?.length))
 
   if (needsProfile) {
-    return <CompleteProfile onSave={handleCompleteProfile} existing={profile} />
+    return (
+      <CompleteProfile
+        onSave={handleCompleteProfile}
+        existing={profile}
+        signUpName={user?.user_metadata?.display_name ?? ''}
+      />
+    )
   }
 
   return (

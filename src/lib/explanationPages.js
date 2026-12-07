@@ -8,20 +8,25 @@ export const PAGE_SIZE = 20
 
 const ALL = 'all'
 
-export function pageKey({ subject = ALL, status = ALL, authorId = '' } = {}) {
-  return JSON.stringify([subject, status, authorId])
+// `grade` (7-12 or 'all') filters by the AUTHOR's grade from their profile:
+// posts have no grade of their own, and the card shows the author's grade
+// ("Grade 10 · Biology"), so the filter matches what students see.
+export function pageKey({ subject = ALL, status = ALL, authorId = '', grade = ALL } = {}) {
+  return JSON.stringify([subject, status, authorId, grade])
 }
 
 export function filtersFromKey(key) {
-  const [subject, status, authorId] = JSON.parse(key)
-  return { subject, status, authorId }
+  const [subject, status, authorId, grade = ALL] = JSON.parse(key)
+  return { subject, status, authorId, grade }
 }
 
-export function matchesFilters(item, { subject = ALL, status = ALL, authorId = '' }) {
+// `gradeOf(authorId)` gives an author's grade (from the people already loaded).
+export function matchesFilters(item, { subject = ALL, status = ALL, authorId = '', grade = ALL }, gradeOf = () => null) {
   return (
     (subject === ALL || item.subject === subject) &&
     (status === ALL || item.reviewStatus === status) &&
-    (!authorId || item.authorId === authorId)
+    (!authorId || item.authorId === authorId) &&
+    (grade === ALL || gradeOf(item.authorId) === grade)
   )
 }
 
@@ -74,6 +79,9 @@ export function olderThan(query, before) {
 // show with the posts (bug #54). RLS still applies to the embedded rows.
 const AUTHOR = embedPerson('author', 'author_id')
 const WITH_EXTRAS = `*, ${AUTHOR}, votes(*), feedback(*, ${AUTHOR})`
+// Grade filter: the author embed becomes an inner join, so only posts whose
+// author is in that grade come back (one request, paging unchanged).
+const WITH_EXTRAS_BY_GRADE = `*, ${embedPerson('author', 'author_id').replace('!author_id', '!author_id!inner')}, votes(*), feedback(*, ${AUTHOR})`
 
 function splitRows(rows) {
   return {
@@ -94,15 +102,17 @@ function splitRows(rows) {
 // the newest page when null.
 // Asks for one extra row to know whether there is another page.
 export async function fetchExplanationPage(filters, before) {
+  const byGrade = filters.grade && filters.grade !== ALL
   let query = supabase
     .from('explanations')
-    .select(WITH_EXTRAS)
+    .select(byGrade ? WITH_EXTRAS_BY_GRADE : WITH_EXTRAS)
     .order('created_at', { ascending: false })
     .order('id', { ascending: false })
     .limit(PAGE_SIZE + 1)
   if (filters.subject && filters.subject !== ALL) query = query.eq('subject', filters.subject)
   if (filters.status && filters.status !== ALL) query = query.eq('review_status', filters.status)
   if (filters.authorId) query = query.eq('author_id', filters.authorId)
+  if (byGrade) query = query.eq('author.grade', filters.grade)
   query = olderThan(query, before)
 
   const { data, error } = await query

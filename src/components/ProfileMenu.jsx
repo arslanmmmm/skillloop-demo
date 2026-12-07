@@ -54,8 +54,11 @@ export default function ProfileMenu() {
           >
             View profile
           </button>
+          {/* The note is inside the button so screen readers read it with
+              "Sign out" (user test v2, 7 Dec: students feared losing posts). */}
           <button type="button" role="menuitem" onClick={handleSignOut}>
             Sign out
+            <span className="menu-note">Your account and posts stay saved.</span>
           </button>
         </div>
       )}

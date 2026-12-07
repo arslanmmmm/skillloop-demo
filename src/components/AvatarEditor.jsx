@@ -51,7 +51,22 @@ export default function AvatarEditor() {
 
   return (
     <div className="avatar-editor">
-      <Avatar person={profile} size="lg" />
+      {/* The picture itself opens the photo picker too (user test v2, 7 Dec). */}
+      <button
+        type="button"
+        className="avatar-pick"
+        onClick={() => inputRef.current?.click()}
+        disabled={busy}
+        aria-label={profile.avatarUrl ? 'Change photo' : 'Add photo'}
+      >
+        <Avatar person={profile} size="lg" />
+        <span className="avatar-pick-badge" aria-hidden="true">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round">
+            <path d="M4 8h3l2-3h6l2 3h3v11H4z" />
+            <circle cx="12" cy="13" r="3.5" />
+          </svg>
+        </span>
+      </button>
       <div className="avatar-actions">
         <input
           ref={inputRef}
@@ -66,7 +81,7 @@ export default function AvatarEditor() {
         <button
           ref={addButtonRef}
           type="button"
-          className="text-btn"
+          className="photo-btn"
           onClick={() => inputRef.current?.click()}
           disabled={busy}
         >
@@ -79,6 +94,7 @@ export default function AvatarEditor() {
           </button>
         )}
       </div>
+      <p className="avatar-hint">JPG, PNG or WebP, up to 2 MB</p>
       {formError && (
         <p className="form-error avatar-error" role="alert">
           {formError}
