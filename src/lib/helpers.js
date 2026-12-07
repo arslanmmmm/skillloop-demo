@@ -248,8 +248,19 @@ export function friendlyError(err) {
   if (/email not confirmed/i.test(message)) {
     return 'Please confirm your email first: open the link we sent you, then sign in.'
   }
+  // Supabase gives the same answer for a wrong password and an unknown email
+  // (on purpose, so nobody can test which emails have accounts).
   if (/invalid login credentials/i.test(message)) {
-    return 'Wrong email or password. Please try again.'
+    return 'Wrong email or password. Check the email for typos and try again.'
+  }
+  if (/rate limit|too many requests|over_request_rate_limit|for security purposes/i.test(message)) {
+    return 'Too many tries. Wait a minute, then try again.'
+  }
+  if (/user already registered|already been registered/i.test(message)) {
+    return 'An account with this email already exists. Sign in instead.'
+  }
+  if (/password should be at least/i.test(message)) {
+    return 'Use a password with at least 6 characters.'
   }
   // Storage (profile pictures)
   if (/mime type|not supported/i.test(message)) {

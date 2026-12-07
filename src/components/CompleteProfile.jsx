@@ -8,12 +8,16 @@ const STEPS = [
   { title: 'Where do you need help?', hint: 'Step 3 of 3 — pick subjects you want help with. Subjects you teach are greyed out.' },
 ]
 
-export default function CompleteProfile({ onSave, existing }) {
+export default function CompleteProfile({ onSave, existing, signUpName = '' }) {
   const [step, setStep] = useState(0)
   // No default grade, so nobody skips step 1 with a wrong grade.
   const [grade, setGrade] = useState(existing?.grade ?? null)
   const [offers, setOffers] = useState(existing?.offers?.length ? existing.offers : [])
   const [needs, setNeeds] = useState(existing?.needs?.length ? existing.needs : [])
+  // The name from the profile, else the one typed at sign-up. Only when both are
+  // missing does step 1 ask for it (never "sign up again", user test v2, 7 Dec).
+  const knownName = (existing?.displayName || signUpName || '').trim()
+  const [name, setName] = useState(knownName)
   const [busy, setBusy] = useState(false)
   const [message, setMessage] = useState('')
 
@@ -32,6 +36,10 @@ export default function CompleteProfile({ onSave, existing }) {
   function next(event) {
     event.preventDefault()
     setMessage('')
+    if (step === 0 && !knownName && !name.trim()) {
+      setMessage('Add your name.')
+      return
+    }
     if (step === 0 && !grade) {
       setMessage('Pick your grade.')
       return
@@ -52,9 +60,10 @@ export default function CompleteProfile({ onSave, existing }) {
       setMessage('Pick at least one subject you need help with.')
       return
     }
-    const displayName = existing?.displayName?.trim()
+    const displayName = name.trim()
     if (!displayName) {
-      setMessage('Your account is missing a display name. Sign out and sign up again.')
+      setStep(0)
+      setMessage('Add your name.')
       return
     }
     setBusy(true)
@@ -77,7 +86,7 @@ export default function CompleteProfile({ onSave, existing }) {
   return (
     <div className="auth-page">
       <form className="card form auth-card" onSubmit={next}>
-        <p className="eyebrow">Welcome{existing?.displayName ? `, ${existing.displayName}` : ''}</p>
+        <p className="eyebrow">Welcome{knownName ? `, ${knownName}` : ''}</p>
         <h1>{current.title}</h1>
         <p className="hint">{current.hint}</p>
         <div className="step-dots" aria-hidden="true">
@@ -85,6 +94,21 @@ export default function CompleteProfile({ onSave, existing }) {
             <span key={index} className={index === step ? 'dot on' : 'dot'} />
           ))}
         </div>
+        {step === 0 && !knownName && (
+          <label>
+            Your name
+            <input
+              value={name}
+              maxLength={80}
+              autoComplete="name"
+              onChange={(event) => {
+                setName(event.target.value)
+                setMessage('')
+              }}
+              placeholder="How classmates will see you"
+            />
+          </label>
+        )}
         {step === 0 && (
           <GradePicker
             value={grade}
