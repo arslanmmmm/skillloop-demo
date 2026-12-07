@@ -3,9 +3,9 @@ import { filtersFromKey, isLoaded, matchesFilters, pageKey } from '../lib/explan
 import { useAppData } from './useAppData.js'
 
 // One list of explanations (Feed, Review, Profile) loaded a page at a time.
-// `filters` is { subject?, status?, authorId? }; 'all' or empty means any.
+// `filters` is { subject?, status?, authorId?, grade? }; 'all' or empty means any.
 export function usePagedExplanations(filters) {
-  const { explanations, explanationPages, loadExplanationPage } = useAppData()
+  const { explanations, explanationPages, loadExplanationPage, userById } = useAppData()
   const key = pageKey(filters)
   const page = explanationPages[key]
   const [loadingMore, setLoadingMore] = useState(false)
@@ -22,11 +22,12 @@ export function usePagedExplanations(filters) {
   const items = useMemo(() => {
     if (!page) return []
     const parsed = filtersFromKey(key)
-    const matching = explanations.filter((item) => matchesFilters(item, parsed))
+    const gradeOf = (id) => userById[id]?.grade ?? null
+    const matching = explanations.filter((item) => matchesFilters(item, parsed, gradeOf))
     if (!page.hasMore) return matching
     if (!page.cursor) return []
     return matching.filter((item) => isLoaded(item, page.cursor))
-  }, [explanations, page, key])
+  }, [explanations, page, key, userById])
 
   async function loadMore() {
     if (busy.current || !page) return

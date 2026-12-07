@@ -1845,6 +1845,11 @@ h2 {
   display: none;
 }
 
+/* Subject row, then grade row (user test v2, 7 Dec). */
+.chip-row + .chip-row {
+  margin-top: 8px;
+}
+
 .chip {
   flex: 0 0 auto;
   min-height: 44px;

@@ -40,7 +40,7 @@ import {
   prefetchFirstPage,
   takePrefetched,
 } from '../lib/explanationPages.js'
-import { feedSubject } from '../lib/feedSubject.js'
+import { feedGrade, feedSubject } from '../lib/feedSubject.js'
 import { useAuth } from '../hooks/useAuth.js'
 import { useShowToast } from '../hooks/useShowToast.js'
 import { onTabShown, pollWhileVisible, subscribeWithResync } from '../lib/realtime.js'
@@ -150,7 +150,11 @@ export function DataProvider({ children }) {
     // core data and the profile, instead of after them (item 4, 22 Nov).
     const { pathname, search } = window.location
     if (pathname === '/feed' || pathname === '/') {
-      prefetchFirstPage({ subject: feedSubject(new URLSearchParams(search).get('subject')) })
+      const address = new URLSearchParams(search)
+      prefetchFirstPage({
+        subject: feedSubject(address.get('subject')),
+        grade: feedGrade(address.get('grade')),
+      })
     }
     fetchCoreData().then(
       (data) => alive && applyCoreData(data),
