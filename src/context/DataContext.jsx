@@ -363,6 +363,8 @@ export function DataProvider({ children }) {
   // is updated here instead of reloading the whole view after every vote.
   const bumpReputation = useCallback((authorId, subject, delta) => {
     setReputationByUser((map) => {
+      // Not loaded yet: the load brings the count with this vote in it.
+      if (!(authorId in map)) return map
       const current = map[authorId]?.[subject] ?? 0
       return {
         ...map,

@@ -77,7 +77,7 @@ export async function fetchMyRatingSummary(meId) {
 // The Help page sends at most this many students (teachers are always all sent).
 export const HELPER_STUDENT_LIMIT = 100
 
-// Everyone who teaches `subject`, ranked by the database (find_helpers,
+// { helpers, isCut }: everyone who teaches `subject`, ranked by the database (find_helpers,
 // migration 017): students first, by helpful votes in that subject, then by how
 // close their grade is to mine; teachers after them. Leaves out me, accounts
 // waiting for teacher approval and students I blocked. `youTeach` lists the
@@ -85,14 +85,22 @@ export const HELPER_STUDENT_LIMIT = 100
 export async function fetchHelpers(subject) {
   const { data, error } = await supabase.rpc('find_helpers', {
     p_subject: subject,
-    max_students: HELPER_STUDENT_LIMIT,
+    // One extra student tells whether the list was cut.
+    max_students: HELPER_STUDENT_LIMIT + 1,
   })
   if (error) throw error
-  return (data ?? []).map((row) => ({
+  const rows = data ?? []
+  const students = rows.filter((row) => row.role !== 'teacher')
+  const kept = [
+    ...students.slice(0, HELPER_STUDENT_LIMIT),
+    ...rows.filter((row) => row.role === 'teacher'),
+  ]
+  const helpers = kept.map((row) => ({
     user: mapPerson(row),
     isTeacher: row.role === 'teacher',
     score: row.reputation ?? 0,
     youTeach: row.you_teach ?? [],
     rating: row.rating_count > 0 ? { average: Number(row.rating_average), count: row.rating_count } : null,
   }))
+  return { helpers, isCut: students.length > HELPER_STUDENT_LIMIT }
 }

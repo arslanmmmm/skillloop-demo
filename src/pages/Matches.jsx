@@ -51,18 +51,18 @@ export default function MatchesPage() {
 
   // Helpers for the chosen subject, ranked by the database (bug #54).
   // { subject, list, error }; a list for another subject means "loading".
-  const [found, setFound] = useState({ subject: '', list: [], error: '' })
+  const [found, setFound] = useState({ subject: '', list: [], isCut: false, error: '' })
   const [helperReload, setHelperReload] = useState(0)
   useEffect(() => {
     if (isTeacher) return undefined
     let alive = true
     fetchHelpers(subject).then(
-      (list) => {
+      ({ helpers: list, isCut }) => {
         if (!alive) return
         rememberPeople(list.map((item) => item.user))
-        setFound({ subject, list, error: '' })
+        setFound({ subject, list, isCut, error: '' })
       },
-      (err) => alive && setFound({ subject, list: [], error: friendlyError(err) }),
+      (err) => alive && setFound({ subject, list: [], isCut: false, error: friendlyError(err) }),
     )
     return () => {
       alive = false
@@ -75,8 +75,6 @@ export default function MatchesPage() {
     () => found.list.filter(({ user }) => !blockedIds.has(user.id)),
     [found.list, blockedIds],
   )
-  const studentListCut =
-    found.list.filter((item) => !item.isTeacher).length >= HELPER_STUDENT_LIMIT
   const outgoing = useMemo(
     () => helpRequests.filter((item) => item.requesterId === profile.id),
     [helpRequests, profile.id],
@@ -248,7 +246,7 @@ export default function MatchesPage() {
                   type="button"
                   className="react"
                   onClick={() => {
-                    setFound({ subject: '', list: [], error: '' })
+                    setFound({ subject: '', list: [], isCut: false, error: '' })
                     setHelperReload((n) => n + 1)
                   }}
                 >
@@ -263,7 +261,7 @@ export default function MatchesPage() {
             </p>
           ) : (
             <div className="stack">
-              {studentListCut && (
+              {found.isCut && (
                 <p className="hint">
                   Showing the {HELPER_STUDENT_LIMIT} best-ranked students, then teachers.
                 </p>
