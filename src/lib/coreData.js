@@ -1,55 +1,34 @@
 import { supabase } from './supabaseClient.js'
-import {
-  buildRatingSummary,
-  buildReputationMap,
-  mapBlock,
-  mapHelpRating,
-  mapHelpRequest,
-  mapProfile,
-  mapQuestion,
-} from './helpers.js'
+import { mapBlock } from './helpers.js'
+import { fetchRecentRequests } from './helpRequests.js'
+import { embedPerson, embeddedPeople, fetchMyRatingSummary } from './people.js'
 
-// Everything the app needs on every page, loaded once after sign-in.
-// Explanations are not here: lists load them a page at a time (explanationPages.js).
+const BLOCK_COLUMNS = `blocked_id, created_at, ${embedPerson('blocked', 'blocked_id')}`
+
+// What the app needs on every page, loaded once after sign-in. Everything here
+// is about me and bounded, so its size does not grow with the school (bug #54):
+// my open help requests and the newest finished ones (with their ratings and
+// people), my own helper average and my blocks. Explanations load a page at a
+// time (explanationPages.js), other people when a screen shows them
+// (people.js), helpers per subject (find_helpers).
 // Throws the first database error.
 export async function fetchCoreData() {
-  const [
-    profilesRes,
-    subjectsRes,
-    reputationRes,
-    questionsRes,
-    helpRes,
-    ratingsRes,
-    summaryRes,
-    blocksRes,
-  ] = await Promise.all([
-    supabase.from('profiles').select('*').order('display_name'),
-    supabase.from('user_subjects').select('*'),
-    supabase.from('subject_reputation').select('*'),
-    supabase.from('questions').select('*').order('created_at', { ascending: false }),
-    supabase.from('help_requests').select('*').order('created_at', { ascending: false }),
-    supabase.from('help_ratings').select('*'),
-    supabase.from('helper_rating_summary').select('*'),
-    supabase.from('blocks').select('*').order('created_at', { ascending: false }),
+  const { data: sessionData } = await supabase.auth.getSession()
+  const meId = sessionData.session?.user?.id ?? null
+  const [requests, mySummary, blocksRes] = await Promise.all([
+    fetchRecentRequests(),
+    meId ? fetchMyRatingSummary(meId) : null,
+    // RLS: only my own blocks.
+    supabase.from('blocks').select(BLOCK_COLUMNS).order('created_at', { ascending: false }),
   ])
-  const firstError =
-    profilesRes.error ||
-    subjectsRes.error ||
-    reputationRes.error ||
-    questionsRes.error ||
-    helpRes.error ||
-    ratingsRes.error ||
-    summaryRes.error ||
-    blocksRes.error
-  if (firstError) throw firstError
+  if (blocksRes.error) throw blocksRes.error
 
   return {
-    users: (profilesRes.data ?? []).map((row) => mapProfile(row, subjectsRes.data ?? [])),
-    questions: (questionsRes.data ?? []).map(mapQuestion),
-    helpRequests: (helpRes.data ?? []).map(mapHelpRequest),
-    helpRatings: (ratingsRes.data ?? []).map(mapHelpRating),
-    ratingSummary: buildRatingSummary(summaryRes.data),
-    reputationByUser: buildReputationMap(reputationRes.data),
+    helpRequests: requests.helpRequests,
+    finishedRequests: requests.finished,
+    helpRatings: requests.ratings,
+    myRatingSummary: mySummary,
     blocks: (blocksRes.data ?? []).map(mapBlock),
+    people: [...requests.people, ...embeddedPeople(blocksRes.data, ['blocked'])],
   }
 }

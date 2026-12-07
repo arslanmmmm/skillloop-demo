@@ -1,5 +1,6 @@
 import { supabase } from './supabaseClient.js'
 import { mapExplanation, mapFeedback, mapVote } from './helpers.js'
+import { embedPerson, embeddedPeople } from './people.js'
 
 // Explanations are loaded a page at a time, newest first, instead of all at
 // once (bug #8). Each list (Feed, Review, Profile) is identified by its filters.
@@ -58,10 +59,21 @@ export function mergeById(list, rows, compare) {
   return [...byId.values()].sort(compare)
 }
 
-// Votes and comments come in the same request as their posts (resource
-// embedding), so a page costs one round trip instead of two. RLS still
-// applies to the embedded rows.
-const WITH_EXTRAS = '*, votes(*), feedback(*)'
+// Rows strictly older than `before` ({ createdAt, id }), newest-first paging.
+// The plain upper bound lets Postgres start the index scan at the cursor
+// instead of filtering from the newest row on deep pages.
+export function olderThan(query, before) {
+  if (!before) return query
+  return query.lte('created_at', before.createdAt).or(
+    `created_at.lt."${before.createdAt}",and(created_at.eq."${before.createdAt}",id.lt.${before.id})`,
+  )
+}
+
+// Votes, comments and the people who wrote them come in the same request as
+// their posts (resource embedding), so a page costs one round trip and names
+// show with the posts (bug #54). RLS still applies to the embedded rows.
+const AUTHOR = embedPerson('author', 'author_id')
+const WITH_EXTRAS = `*, ${AUTHOR}, votes(*), feedback(*, ${AUTHOR})`
 
 function splitRows(rows) {
   return {
@@ -71,6 +83,10 @@ function splitRows(rows) {
       .flatMap((row) => row.feedback ?? [])
       .map(mapFeedback)
       .sort((a, b) => a.createdAt.localeCompare(b.createdAt)),
+    people: [
+      ...embeddedPeople(rows, ['author']),
+      ...embeddedPeople(rows.flatMap((row) => row.feedback ?? []), ['author']),
+    ],
   }
 }
 
@@ -87,13 +103,7 @@ export async function fetchExplanationPage(filters, before) {
   if (filters.subject && filters.subject !== ALL) query = query.eq('subject', filters.subject)
   if (filters.status && filters.status !== ALL) query = query.eq('review_status', filters.status)
   if (filters.authorId) query = query.eq('author_id', filters.authorId)
-  if (before) {
-    // The plain upper bound lets Postgres start the index scan at the cursor
-    // instead of filtering from the newest post on deep pages.
-    query = query.lte('created_at', before.createdAt).or(
-      `created_at.lt."${before.createdAt}",and(created_at.eq."${before.createdAt}",id.lt.${before.id})`,
-    )
-  }
+  query = olderThan(query, before)
 
   const { data, error } = await query
   if (error) throw error
@@ -108,7 +118,7 @@ export async function fetchExplanationPage(filters, before) {
 
 // Specific explanations, e.g. the ones teachers see in reports.
 export async function fetchExplanationsByIds(ids) {
-  if (ids.length === 0) return { explanations: [], votes: [], feedback: [] }
+  if (ids.length === 0) return { explanations: [], votes: [], feedback: [], people: [] }
   const { data, error } = await supabase.from('explanations').select(WITH_EXTRAS).in('id', ids)
   if (error) throw error
   return splitRows(data ?? [])

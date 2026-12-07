@@ -1,10 +1,25 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { supabase } from '../lib/supabaseClient.js'
 import { fetchCoreData } from '../lib/coreData.js'
+import {
+  fetchFinishedRequests,
+  fetchRecentRequests,
+  fetchRequestsByIds,
+  isOpen,
+  mergeRatings,
+  mergeRequests,
+} from '../lib/helpRequests.js'
 import { moderateRemoveAvatar } from '../lib/avatars.js'
 import {
+  embedPerson,
+  embeddedPeople,
+  fetchMyRatingSummary,
+  fetchPeople,
+  fetchQuestions,
+  fetchReputationRows,
+} from '../lib/people.js'
+import {
   buildPostStats,
-  buildRatingSummary,
   buildReputationMap,
   friendlyError,
   getReputation,
@@ -30,12 +45,28 @@ import { useAuth } from '../hooks/useAuth.js'
 import { useShowToast } from '../hooks/useShowToast.js'
 import { onTabShown, pollWhileVisible, subscribeWithResync } from '../lib/realtime.js'
 
-const HELP_REQUESTS_POLL_MS = 20_000
 import { DataContext } from './contexts.js'
+
+const HELP_REQUESTS_POLL_MS = 20_000
+const REPORT_COLUMNS = `*, ${embedPerson('reporter', 'reporter_id')}, ${embedPerson('reported', 'reported_user_id')}`
+
+// Adds or replaces people by id; keeps the same object when nothing is new.
+function mergePeople(map, list) {
+  const fresh = list.filter((person) => person && map[person.id] !== person)
+  if (fresh.length === 0) return map
+  return { ...map, ...Object.fromEntries(fresh.map((person) => [person.id, person])) }
+}
+
+// Ids in `wanted` that are not in `known` and not being loaded already.
+function missingIds(wanted, known, inFlight) {
+  return [...new Set(wanted)].filter((id) => id && !(id in known) && !inFlight.has(id))
+}
 
 export function DataProvider({ children }) {
   const { profile } = useAuth()
-  const [users, setUsers] = useState([])
+  // Other people by id, loaded only when a screen shows them (bug #54).
+  const [people, setPeople] = useState({})
+  const peopleInFlight = useRef(new Set())
   // Explanations (with their votes and comments) loaded so far, from every
   // list the student opened. Lists load pages on demand (see explanationPages).
   const [explanations, setExplanations] = useState([])
@@ -44,28 +75,47 @@ export function DataProvider({ children }) {
   const pagesInFlight = useRef(new Set())
   const [votes, setVotes] = useState([])
   const [feedback, setFeedback] = useState([])
-  const [questions, setQuestions] = useState([])
+  // Old requests may link a question instead of a topic: { [id]: body }.
+  const [questionById, setQuestionById] = useState({})
+  const questionsInFlight = useRef(new Set())
+  // My open requests and the finished ones loaded so far, newest first.
   const [helpRequests, setHelpRequests] = useState([])
-  // Ratings I gave or received (RLS), plus everyone's averages.
+  const helpRequestsRef = useRef([])
+  // Paging of finished requests: { cursor, hasMore, loadingMore, error }.
+  const [finishedRequests, setFinishedRequests] = useState({ cursor: null, hasMore: false, loadingMore: false, error: '' })
+  // Ratings of the loaded requests (RLS: I gave or received them), and my own average.
   const [helpRatings, setHelpRatings] = useState([])
-  const [ratingSummary, setRatingSummary] = useState({})
+  const [myRatingSummary, setMyRatingSummary] = useState(null)
+  // Helpful votes per subject, only for people on screen and me. A loaded
+  // person without votes gets an empty entry, so they are not asked for again.
   const [reputationByUser, setReputationByUser] = useState({})
+  const reputationInFlight = useRef(new Set())
   // Students I blocked (RLS only returns my own blocks).
   const [blocks, setBlocks] = useState([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   // Explanations with a vote still being saved; extra clicks are ignored until it finishes.
   const votesInFlight = useRef(new Set())
+  // Bumped by loadAll: a people or reputation answer requested before it is
+  // dropped, so data from before an admin's role change never comes back.
+  const loadGeneration = useRef(0)
+
+  useEffect(() => {
+    helpRequestsRef.current = helpRequests
+  }, [helpRequests])
 
   const showToast = useShowToast()
 
+  const rememberPeople = useCallback((list) => {
+    setPeople((map) => mergePeople(map, list))
+  }, [])
+
   const applyCoreData = useCallback((data) => {
-    setUsers(data.users)
-    setQuestions(data.questions)
+    setPeople((map) => mergePeople(map, data.people))
     setHelpRequests(data.helpRequests)
+    setFinishedRequests({ ...data.finishedRequests, loadingMore: false, error: '' })
     setHelpRatings(data.helpRatings)
-    setRatingSummary(data.ratingSummary)
-    setReputationByUser(data.reputationByUser)
+    setMyRatingSummary(data.myRatingSummary)
     setBlocks(data.blocks)
     setLoading(false)
   }, [])
@@ -75,10 +125,16 @@ export function DataProvider({ children }) {
     setLoading(false)
   }, [])
 
-  // Retry after a failed load (the banner's Retry button).
+  // Retry after a failed load (the banner's Retry button), and after an admin
+  // changes someone's role: people and reputation load again as they show.
   const loadAll = useCallback(async () => {
     setLoading(true)
     setError('')
+    loadGeneration.current += 1
+    peopleInFlight.current = new Set()
+    reputationInFlight.current = new Set()
+    setPeople({})
+    setReputationByUser({})
     try {
       applyCoreData(await fetchCoreData())
     } catch (err) {
@@ -106,6 +162,7 @@ export function DataProvider({ children }) {
   }, [applyCoreData, failCoreData])
 
   const mergeExplanationData = useCallback((result) => {
+    setPeople((map) => mergePeople(map, result.people ?? []))
     setExplanations((list) => mergeById(list, result.explanations, newestFirst))
     setVotes((list) => mergeById(list, result.votes, () => 0))
     setFeedback((list) =>
@@ -163,39 +220,78 @@ export function DataProvider({ children }) {
   // receives requests they are part of.
   const meId = profile?.id
 
-  // Reloads my help requests (after a dropped live connection or a long sleep).
-  const resyncHelpRequests = useCallback(async () => {
-    const { data, error: loadError } = await supabase
-      .from('help_requests')
-      .select('*')
-      .order('created_at', { ascending: false })
-    if (loadError) {
-      console.error('[SkillLoop] reload help requests', loadError)
-      return
-    }
-    setHelpRequests((data ?? []).map(mapHelpRequest))
-  }, [])
+  const mergeRequestData = useCallback(
+    (result) => {
+      rememberPeople(result.people)
+      setHelpRequests((list) => mergeRequests(list, result.helpRequests))
+      setHelpRatings((list) => mergeRatings(list, result.ratings))
+    },
+    [rememberPeople],
+  )
 
-  // Reloads ratings and everyone's averages. Never throws: the averages are
-  // extra information, so a failure is logged, not shown.
-  const resyncRatings = useCallback(async () => {
-    const [ratingsRes, summaryRes] = await Promise.all([
-      supabase.from('help_ratings').select('*'),
-      supabase.from('helper_rating_summary').select('*'),
-    ])
-    if (ratingsRes.error || summaryRes.error) {
-      console.error('[SkillLoop] reload ratings', ratingsRes.error || summaryRes.error)
+  // Reloads my open requests and the newest finished ones (after a dropped
+  // live connection, a long sleep, or every 20 s). Older finished pages stay.
+  // A request that was open here but is in neither answer (finished long
+  // after it was sent) is reloaded by id so its status is not stale.
+  const resyncHelpRequests = useCallback(async () => {
+    try {
+      const recent = await fetchRecentRequests()
+      const seen = new Set(recent.helpRequests.map((item) => item.id))
+      const stale = helpRequestsRef.current
+        .filter((item) => isOpen(item) && !seen.has(item.id))
+        .map((item) => item.id)
+      mergeRequestData(recent)
+      if (stale.length > 0) mergeRequestData(await fetchRequestsByIds(stale))
+    } catch (loadError) {
+      console.error('[SkillLoop] reload help requests', loadError)
     }
-    if (ratingsRes.data) setHelpRatings(ratingsRes.data.map(mapHelpRating))
-    if (summaryRes.data) setRatingSummary(buildRatingSummary(summaryRes.data))
-  }, [])
+  }, [mergeRequestData])
+
+  // "Show more" under past chats. Errors show under the list.
+  const loadMoreFinishedRequests = useCallback(async () => {
+    const { cursor, loadingMore } = finishedRequests
+    if (loadingMore) return
+    setFinishedRequests((state) => ({ ...state, loadingMore: true, error: '' }))
+    try {
+      const page = await fetchFinishedRequests(cursor)
+      mergeRequestData(page)
+      setFinishedRequests({ cursor: page.cursor, hasMore: page.hasMore, loadingMore: false, error: '' })
+    } catch (err) {
+      setFinishedRequests((state) => ({ ...state, loadingMore: false, error: friendlyError(err) }))
+    }
+  }, [finishedRequests, mergeRequestData])
+
+  // One request that is not loaded, e.g. an old chat opened from a link.
+  // Returns whether it exists (and I am part of it). Throws on failure.
+  const loadHelpRequest = useCallback(
+    async (requestId) => {
+      const result = await fetchRequestsByIds([requestId])
+      mergeRequestData(result)
+      return result.helpRequests.length > 0
+    },
+    [mergeRequestData],
+  )
+
+  // Reloads my own average as a helper. Never throws: it is extra
+  // information, so a failure is logged, not shown.
+  const resyncMyRatingSummary = useCallback(async () => {
+    if (!meId) return
+    try {
+      setMyRatingSummary(await fetchMyRatingSummary(meId))
+    } catch (loadError) {
+      console.error('[SkillLoop] my rating average', loadError)
+    }
+  }, [meId])
+
+  // Ratings come with their requests; this reloads both and my average.
+  // Never throws: a failure is logged, not shown.
+  const resyncRatings = useCallback(async () => {
+    await Promise.all([resyncHelpRequests(), resyncMyRatingSummary()])
+  }, [resyncHelpRequests, resyncMyRatingSummary])
 
   useEffect(() => {
     if (!meId) return undefined
-    const stopTab = onTabShown(() => {
-      resyncHelpRequests()
-      resyncRatings()
-    })
+    const stopTab = onTabShown(resyncRatings)
     // New requests and accept/decline appear within 20 s even if a live
     // update is lost.
     const stopPoll = pollWhileVisible(resyncHelpRequests, HELP_REQUESTS_POLL_MS)
@@ -214,12 +310,7 @@ export function DataProvider({ children }) {
         { event: '*', schema: 'public', table: 'help_requests' },
         (payload) => {
           if (!payload.new?.id) return
-          const mapped = mapHelpRequest(payload.new)
-          setHelpRequests((list) =>
-            list.some((item) => item.id === mapped.id)
-              ? list.map((item) => (item.id === mapped.id ? mapped : item))
-              : [mapped, ...list],
-          )
+          setHelpRequests((list) => mergeRequests(list, [mapHelpRequest(payload.new)]))
         },
       )
     subscribeWithResync(channel, 'help requests', { resync: resyncHelpRequests })
@@ -242,31 +333,96 @@ export function DataProvider({ children }) {
           setHelpRatings((list) =>
             list.some((item) => item.requestId === mapped.requestId) ? list : [...list, mapped],
           )
-          const { data, error: summaryError } = await supabase
-            .from('helper_rating_summary')
-            .select('*')
-          if (summaryError) console.error('[SkillLoop] rating averages', summaryError)
-          if (data) setRatingSummary(buildRatingSummary(data))
+          if (mapped.helperId === meId) await resyncMyRatingSummary()
         },
       )
     subscribeWithResync(channel, 'help ratings', { resync: resyncRatings })
     return () => {
       supabase.removeChannel(channel)
     }
-  }, [meId, resyncRatings])
+  }, [meId, resyncRatings, resyncMyRatingSummary])
 
-  const refreshReputation = useCallback(async () => {
-    const { data, error: repError } = await supabase
-      .from('subject_reputation')
-      .select('*')
-    if (repError) throw repError
-    setReputationByUser(buildReputationMap(data))
-  }, [])
+  // Names and pictures of the people on screen. Most come embedded in the rows
+  // that mention them; this loads the rest (e.g. after a live update or a
+  // reload). A failure is logged and the name shows as "Student" meanwhile.
+  useEffect(() => {
+    const ids = [
+      ...explanations.map((item) => item.authorId),
+      ...feedback.map((item) => item.authorId),
+      ...helpRequests.flatMap((item) => [item.requesterId, item.helperId, item.resolvedBy]),
+      ...blocks.map((item) => item.blockedId),
+    ]
+    const inFlight = peopleInFlight.current
+    const missing = missingIds(ids, people, inFlight)
+    if (missing.length === 0) return
+    const generation = loadGeneration.current
+    missing.forEach((id) => inFlight.add(id))
+    fetchPeople(missing)
+      .then((list) => {
+        if (generation !== loadGeneration.current) return
+        setPeople((map) => ({
+          // A deleted account stays null, so it is not asked for again.
+          ...Object.fromEntries(missing.map((id) => [id, null])),
+          ...mergePeople(map, list),
+        }))
+      })
+      .catch((err) => console.error('[SkillLoop] load people', err))
+      .finally(() => missing.forEach((id) => inFlight.delete(id)))
+  }, [explanations, feedback, helpRequests, blocks, people])
+
+  // Reputation badges: authors of the loaded posts, and me (Profile).
+  useEffect(() => {
+    const ids = [meId, ...explanations.map((item) => item.authorId)]
+    const inFlight = reputationInFlight.current
+    const missing = missingIds(ids, reputationByUser, inFlight)
+    if (missing.length === 0) return
+    const generation = loadGeneration.current
+    missing.forEach((id) => inFlight.add(id))
+    fetchReputationRows(missing)
+      .then((rows) => {
+        if (generation !== loadGeneration.current) return
+        const loaded = buildReputationMap(rows)
+        setReputationByUser((map) => ({
+          ...map,
+          ...Object.fromEntries(missing.map((id) => [id, loaded[id] ?? {}])),
+        }))
+      })
+      .catch((err) => console.error('[SkillLoop] load reputation', err))
+      .finally(() => missing.forEach((id) => inFlight.delete(id)))
+  }, [meId, explanations, reputationByUser])
+
+  // The question text of old requests that link a question instead of a topic.
+  useEffect(() => {
+    const ids = helpRequests.filter((item) => !item.topic).map((item) => item.questionId)
+    const missing = missingIds(ids, questionById, questionsInFlight.current)
+    if (missing.length === 0) return
+    missing.forEach((id) => questionsInFlight.current.add(id))
+    fetchQuestions(missing)
+      .then((rows) =>
+        setQuestionById((map) => ({
+          ...map,
+          // A deleted question stays empty, so it is not asked for again.
+          ...Object.fromEntries(missing.map((id) => [id, ''])),
+          ...Object.fromEntries(rows.map((row) => [row.id, row.body])),
+        })),
+      )
+      .catch((err) => console.error('[SkillLoop] load questions', err))
+      .finally(() => missing.forEach((id) => questionsInFlight.current.delete(id)))
+  }, [helpRequests, questionById])
+
+  // An edit clears the votes on my post: reload my own reputation.
+  const refreshMyReputation = useCallback(async () => {
+    if (!meId) return
+    const rows = await fetchReputationRows([meId])
+    setReputationByUser((map) => ({ ...map, [meId]: buildReputationMap(rows)[meId] ?? {} }))
+  }, [meId])
 
   // A vote changes only the author's reputation in that subject by one, so it
   // is updated here instead of reloading the whole view after every vote.
   const bumpReputation = useCallback((authorId, subject, delta) => {
     setReputationByUser((map) => {
+      // Not loaded yet: the load brings the count with this vote in it.
+      if (!(authorId in map)) return map
       const current = map[authorId]?.[subject] ?? 0
       return {
         ...map,
@@ -374,16 +530,17 @@ export function DataProvider({ children }) {
     [profile?.id, showToast],
   )
 
-  // Teachers only (RLS): open reports, newest first.
+  // Teachers only (RLS): open reports, newest first, with the people in them.
   const fetchOpenReports = useCallback(async () => {
     const { data, error: loadError } = await supabase
       .from('reports')
-      .select('*')
+      .select(REPORT_COLUMNS)
       .eq('status', 'open')
       .order('created_at', { ascending: false })
     if (loadError) throw loadError
+    rememberPeople(embeddedPeople(data, ['reporter', 'reported']))
     return (data ?? []).map(mapReport)
-  }, [])
+  }, [rememberPeople])
 
   const setReportStatus = useCallback(async (reportId, status) => {
     const { data, error: updateError } = await supabase
@@ -445,11 +602,11 @@ export function DataProvider({ children }) {
       setExplanations((list) => list.map((item) => (item.id === explanationId ? mapped : item)))
       if (mapped.editedAt) {
         setVotes((list) => list.filter((item) => item.explanationId !== explanationId))
-        await refreshReputation()
+        await refreshMyReputation()
       }
       return mapped
     },
-    [refreshReputation],
+    [refreshMyReputation],
   )
 
   const addExplanation = useCallback(
@@ -577,13 +734,7 @@ export function DataProvider({ children }) {
       if (insertError) throw insertError
       const mapped = mapHelpRating(data)
       setHelpRatings((list) => [...list, mapped])
-      // Refresh averages so the helper's profile and cards update straight away.
-      // The rating is saved; a failed refresh of the averages is only logged.
-      const { data: summary, error: summaryError } = await supabase
-        .from('helper_rating_summary')
-        .select('*')
-      if (summaryError) console.error('[SkillLoop] rating averages', summaryError)
-      if (summary) setRatingSummary(buildRatingSummary(summary))
+      // Helper cards on the Help page load the new average when it opens.
       showToast('Thanks! Your rating was saved.')
       return mapped
     },
@@ -592,7 +743,7 @@ export function DataProvider({ children }) {
 
   // After someone's picture changes, show it everywhere without a reload.
   const setUserAvatar = useCallback((userId, avatarUrl) => {
-    setUsers((list) => list.map((item) => (item.id === userId ? { ...item, avatarUrl } : item)))
+    setPeople((map) => (map[userId] ? { ...map, [userId]: { ...map[userId], avatarUrl } } : map))
   }, [])
 
   // Teachers (students' pictures) and admins: back to initials. The database
@@ -610,23 +761,17 @@ export function DataProvider({ children }) {
 
   const blockedIds = useMemo(() => new Set(blocks.map((item) => item.blockedId)), [blocks])
 
-  const userById = useMemo(
-    () => Object.fromEntries(users.map((item) => [item.id, item])),
-    [users],
-  )
-
   const value = useMemo(
     () => ({
-      users,
       explanations,
       votes,
       feedback,
-      questions,
+      questionById,
       helpRequests,
       loading,
       error,
-      userById,
-      reputationByUser,
+      userById: people,
+      rememberPeople,
       showToast,
       loadAll,
       toggleVote,
@@ -639,7 +784,10 @@ export function DataProvider({ children }) {
       respondToHelpRequest,
       addHelpRating,
       helpRatings,
-      ratingSummary,
+      finishedRequests,
+      loadMoreFinishedRequests,
+      loadHelpRequest,
+      myRatingSummary,
       blocks,
       blockedIds,
       reportContent,
@@ -653,19 +801,20 @@ export function DataProvider({ children }) {
       setUserAvatar,
       removeAvatarAsModerator,
       postStats,
+      // null until that person's votes are loaded (the badge waits for it).
       reputation: (userId, subject) =>
-        getReputation(reputationByUser, userId, subject),
+        userId in reputationByUser ? getReputation(reputationByUser, userId, subject) : null,
     }),
     [
-      users,
       explanations,
       votes,
       feedback,
-      questions,
+      questionById,
       helpRequests,
       loading,
       error,
-      userById,
+      people,
+      rememberPeople,
       reputationByUser,
       showToast,
       loadAll,
@@ -679,7 +828,10 @@ export function DataProvider({ children }) {
       respondToHelpRequest,
       addHelpRating,
       helpRatings,
-      ratingSummary,
+      finishedRequests,
+      loadMoreFinishedRequests,
+      loadHelpRequest,
+      myRatingSummary,
       blocks,
       blockedIds,
       reportContent,

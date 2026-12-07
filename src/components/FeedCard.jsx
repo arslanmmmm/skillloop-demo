@@ -35,7 +35,7 @@ export default function FeedCard({ item, author }) {
         <div>
           <strong>
             {author?.displayName || 'Unknown'}{' '}
-            <ReputationBadge score={score} subject={item.subject} />
+            {score != null && <ReputationBadge score={score} subject={item.subject} />}
           </strong>
           <p className="meta">
             {roleLabel(author)} · {item.subject} · {formatPostedAt(item.createdAt)}

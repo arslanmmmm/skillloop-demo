@@ -23,6 +23,7 @@ checks(step, what, ok) as (values
   ('008', 'nobody can make themselves admin or teacher',  exists (select 1 from fn where proname = 'protect_profile_role' and prosrc like '%new.is_admin := old.is_admin%')),
   ('008', 'admin page functions',                         (select count(*) from fn where proname in ('is_admin', 'list_teacher_requests', 'list_teachers', 'decide_teacher')) = 4),
   ('014', 'teachers cannot see reports about themselves', (select count(*) from pg_policies where schemaname = 'public' and tablename = 'reports' and qual like '%reported_user_id%') = 2),
-  ('016', 'only admins remove someone else''s photo',     exists (select 1 from fn where proname = 'can_moderate_avatar' and prosrc like '%is_admin%' and prosrc not like '%is_teacher%'))
+  ('016', 'only admins remove someone else''s photo',     exists (select 1 from fn where proname = 'can_moderate_avatar' and prosrc like '%is_admin%' and prosrc not like '%is_teacher%')),
+  ('017', 'helper search hides pending teachers and blocked students', exists (select 1 from fn where proname = 'find_helpers' and prosrc like '%requested_role%' and prosrc like '%public.blocks%' and not exists (select 1 from pg_proc p where p.proname = 'find_helpers' and p.prosecdef)))
 )
 select step, what, case when ok then '✅' else '❌ MISSING' end as result from checks order by step;

@@ -5,8 +5,10 @@ import ReputationBadge from '../components/ReputationBadge.jsx'
 import { SUBJECTS } from '../config/subjects.js'
 import { useAuth } from '../hooks/useAuth.js'
 import { useAppData } from '../hooks/useAppData.js'
-import { findHelpers, formatTimeAgo, friendlyError, roleLabel } from '../lib/helpers.js'
+import { formatTimeAgo, friendlyError, roleLabel } from '../lib/helpers.js'
+import { fetchHelpers, HELPER_STUDENT_LIMIT } from '../lib/people.js'
 import Avatar from '../components/Avatar.jsx'
+import LoadMore from '../components/LoadMore.jsx'
 
 const STATUS_TEXT = {
   pending: 'Waiting for an answer',
@@ -18,9 +20,7 @@ const STATUS_TEXT = {
 export default function MatchesPage() {
   const { profile } = useAuth()
   const {
-    users,
-    reputationByUser,
-    questions,
+    questionById,
     helpRequests,
     userById,
     loading,
@@ -28,8 +28,10 @@ export default function MatchesPage() {
     sendHelpRequest,
     respondToHelpRequest,
     helpRatings,
-    ratingSummary,
     blockedIds,
+    rememberPeople,
+    finishedRequests,
+    loadMoreFinishedRequests,
   } = useAppData()
 
   // The tab lives in the address (?tab=requests) so "Back to Help" from a chat
@@ -50,13 +52,32 @@ export default function MatchesPage() {
   // { id, message } of the last Accept/Decline that failed.
   const [respondError, setRespondError] = useState(null)
 
-  // Students I blocked are left out: the database would refuse the request anyway.
+  // Helpers for the chosen subject, ranked by the database (bug #54).
+  // { subject, list, error }; a list for another subject means "loading".
+  const [found, setFound] = useState({ subject: '', list: [], isCut: false, error: '' })
+  const [helperReload, setHelperReload] = useState(0)
+  // Only while "Find a helper" is open; coming back to it refreshes the list.
+  useEffect(() => {
+    if (tab !== 'find') return undefined
+    let alive = true
+    fetchHelpers(subject).then(
+      ({ helpers: list, isCut }) => {
+        if (!alive) return
+        rememberPeople(list.map((item) => item.user))
+        setFound({ subject, list, isCut, error: '' })
+      },
+      (err) => alive && setFound({ subject, list: [], isCut: false, error: friendlyError(err) }),
+    )
+    return () => {
+      alive = false
+    }
+  }, [tab, subject, helperReload, rememberPeople])
+  const helpersLoading = found.subject !== subject
+  // The database already leaves out students I blocked; this also hides one
+  // blocked a moment ago. The database would refuse the request anyway.
   const helpers = useMemo(
-    () =>
-      findHelpers(users, reputationByUser, profile, subject).filter(
-        ({ user }) => !blockedIds.has(user.id),
-      ),
-    [users, reputationByUser, profile, subject, blockedIds],
+    () => found.list.filter(({ user }) => !blockedIds.has(user.id)),
+    [found.list, blockedIds],
   )
   const outgoing = useMemo(
     () => helpRequests.filter((item) => item.requesterId === profile.id),
@@ -146,7 +167,7 @@ export default function MatchesPage() {
 
   // Requests sent before topics existed may have a linked question instead.
   function requestTopic(item) {
-    return item.topic || questions.find((q) => q.id === item.questionId)?.body || ''
+    return item.topic || questionById[item.questionId] || ''
   }
 
   function card(item) {
@@ -219,10 +240,24 @@ export default function MatchesPage() {
           </div>
 
           <h3 className="subhead">Who can help with {subject}</h3>
-          {loading ? (
+          {loading || helpersLoading ? (
             <FeedSkeleton />
-          ) : error ? (
-            <p className="empty">Could not load helpers.</p>
+          ) : error || found.error ? (
+            <div className="empty">
+              <p>{found.error || 'Could not load helpers.'}</p>
+              {found.error && (
+                <button
+                  type="button"
+                  className="react"
+                  onClick={() => {
+                    setFound({ subject: '', list: [], isCut: false, error: '' })
+                    setHelperReload((n) => n + 1)
+                  }}
+                >
+                  Try again
+                </button>
+              )}
+            </div>
           ) : helpers.length === 0 ? (
             <p className="empty">
               Nobody teaches {subject} yet. Ask a classmate to sign up and pick it as
@@ -230,7 +265,12 @@ export default function MatchesPage() {
             </p>
           ) : (
             <div className="stack">
-              {helpers.map(({ user, isTeacher: helperIsTeacher, score, youTeach }) => {
+              {found.isCut && (
+                <p className="hint">
+                  Showing the {HELPER_STUDENT_LIMIT} best-ranked students, then teachers.
+                </p>
+              )}
+              {helpers.map(({ user, isTeacher: helperIsTeacher, score, youTeach, rating }) => {
                 const existing = latestRequest(user.id)
                 // A finished (resolved) request is history: the card looks new
                 // again and the old chat is under Requests → Past chats. Pending
@@ -259,7 +299,7 @@ export default function MatchesPage() {
                             ? `Verified teacher · teaches ${subject}`
                             : `Grade ${user.grade ?? '—'} · ${score} helpful ${score === 1 ? 'vote' : 'votes'} in ${subject}`}
                         </p>
-                        {ratingSummary[user.id] && <HelpRating summary={ratingSummary[user.id]} />}
+                        {rating && <HelpRating summary={rating} />}
                       </div>
                     </div>
                     {youTeach.length > 0 && (
@@ -323,7 +363,7 @@ export default function MatchesPage() {
           <RequestGroup title="Open chats" items={groups.chats} render={card} />
           <RequestGroup title="Rate your helper" items={groups.rate} render={card} />
           <RequestGroup title="Waiting for an answer" items={groups.waiting} render={card} />
-          {groups.past.length > 0 && (
+          {(groups.past.length > 0 || finishedRequests.hasMore) && (
             <>
               <button
                 id="past-chats"
@@ -332,9 +372,21 @@ export default function MatchesPage() {
                 aria-expanded={showPast}
                 onClick={() => setShowPast((value) => !value)}
               >
-                {showPast ? 'Hide' : 'Show'} past chats and requests ({groups.past.length})
+                {showPast ? 'Hide' : 'Show'} past chats and requests (
+                {groups.past.length}
+                {finishedRequests.hasMore ? '+' : ''})
               </button>
-              {showPast && <div className="stack">{groups.past.map(card)}</div>}
+              {showPast && (
+                <>
+                  <div className="stack">{groups.past.map(card)}</div>
+                  <LoadMore
+                    hasMore={finishedRequests.hasMore}
+                    loadingMore={finishedRequests.loadingMore}
+                    error={finishedRequests.error}
+                    onLoadMore={loadMoreFinishedRequests}
+                  />
+                </>
+              )}
             </>
           )}
         </>
